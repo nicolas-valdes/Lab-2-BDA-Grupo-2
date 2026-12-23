@@ -1,3 +1,5 @@
+CREATE EXTENSION IF NOT EXISTS postgis;
+
 -- Tablas
 
 CREATE TABLE roles(
@@ -502,6 +504,9 @@ viajes_finalizados AS (
         EXTRACT(HOUR FROM fecha_fin)::INT AS franja_horaria,
         COUNT(*) AS cantidad_viajes
     FROM viajes
+    WHERE estado_viaje = 'Finalizado'
+    AND id_destino IS NOT NULL
+    AND fecha_fin IS NOT NULL
     GROUP BY id_destino, EXTRACT(HOUR FROM fecha_fin)::INT
 )
 SELECT

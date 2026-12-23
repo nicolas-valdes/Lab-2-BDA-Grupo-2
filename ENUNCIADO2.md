@@ -86,8 +86,8 @@ Si al momento de seguir el manual de instalación el sistema no funciona, no com
 - [x] **Fase 0 (Agente):** Corregir `LEFT JOIN` de estaciones activas en `EstacionRepository.obtenerDisponibilidad()`.
 - [x] **Fase 0 (Agente):** Eliminar regla duplicada `/api/viajes/resumen-mensual`, `/api/viajes/mis-viajes` y consolidar reglas `.hasRole("Operador")` en `SecurityConfig.java`.
 - [x] **Fase 0 (Agente):** Crear `.env` local en la raíz (`DB_PORT=5432`, ignorado por Git) y `.dockerignore` en `Codigo_Fuente/backend/` y `Codigo_Fuente/frontend/`.
-- [ ] **Fase 0 (Líder):** Ajustar `docker-compose.yaml`, `.env.example` y `Codigo_Fuente/frontend/vite.config.js`.
-- [ ] **Fase 0 (Líder):** Corregir propagación de mensajes de `RAISE EXCEPTION` (`P0001`) en `ViajeService.finalizar` (`FinalizarViajeNegocioException`) y `RebalanceoService.rebalancear` (`RebalanceoNegocioException`).
+- [x] **Fase 0 (Líder):** Ajustar `docker-compose.yaml`, `.env.example` y `Codigo_Fuente/frontend/vite.config.js`.
+- [x] **Fase 0 (Líder + Agente):** Corregir propagación de mensajes de `RAISE EXCEPTION` (`P0001`) en `ViajeService.finalizar` (`FinalizarViajeNegocioException`) y `RebalanceoService.rebalancear` (`RebalanceoNegocioException`).
 
 ### A2. Correcciones Heredadas de la Evaluación del Laboratorio 1 (Frontend)
 - [ ] **Vehículos:** Habilitar **edición y eliminación** desde el frontend (`FlotaPage.jsx` + `VehiculoFormDialog.jsx` + `vehiculoService.update`/`remove`). *(Servicios y modo edición preservados en migración.)*
@@ -96,8 +96,8 @@ Si al momento de seguir el manual de instalación el sistema no funciona, no com
 - [ ] **Paginación:** Agregar paginación (`TablePagination` de MUI) en `EntityCrudPage.jsx` y en los listados de `Usuario` y `Operador`.
 
 ### B. Infraestructura PostGIS, Modelo Espacial e Índices GIST
-- [ ] Actualizar `Base_De_Datos/Dockerfile` para instalar `postgresql-16-postgis-3` y `postgresql-16-postgis-3-scripts` manteniendo `postgresql-16-cron`.
-- [ ] Habilitar `CREATE EXTENSION IF NOT EXISTS postgis;` en `Base_De_Datos/DB.sql`.
+- [x] Actualizar `Base_De_Datos/Dockerfile` para instalar `postgresql-16-postgis-3` y `postgresql-16-postgis-3-scripts` manteniendo `postgresql-16-cron`.
+- [x] Habilitar `CREATE EXTENSION IF NOT EXISTS postgis;` en `Base_De_Datos/DB.sql`.
 - [ ] **Componente Espacial 1 — Estaciones (`POINT`):** Añadir columna `ubicacion GEOMETRY(Point, 4326)` en `estaciones` (sincronizada con `longitud`/`latitud`) + índice `GIST` (`idx_estaciones_ubicacion_gist`).
 - [ ] **Componente Espacial 2 — Trayectorias de Viajes (`LINESTRING`):** Añadir `trayectoria GEOMETRY(LineString, 4326)`, `ubicacion_fin GEOMETRY(Point, 4326)` y `distancia_metros DECIMAL(10,2)` en `viajes` + índices `GIST` (`idx_viajes_trayectoria_gist`, `idx_viajes_ubicacion_fin_gist`).
 - [ ] **Componente Espacial 3 — Área de Operación (`POLYGON`):** Crear tabla `zonas_operacion` con `poligono GEOMETRY(Polygon, 4326)` + índice `GIST` (`idx_zonas_operacion_poligono_gist`).

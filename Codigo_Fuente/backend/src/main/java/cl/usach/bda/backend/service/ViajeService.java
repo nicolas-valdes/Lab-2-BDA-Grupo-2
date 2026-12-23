@@ -19,9 +19,6 @@ import java.util.NoSuchElementException;
 
 @Service
 public class ViajeService {
-    private static final List<String> RECHAZOS = List.of(
-            "Error: La estación de destino ", "Error: El viaje ");
-
     private final ViajeRepository repository;
 
     private static final List<String> RECHAZOS_INICIO = List.of(
@@ -60,10 +57,14 @@ public class ViajeService {
         } catch (DataAccessException exception) {
             for (Throwable cause = exception.getCause(); cause != null; cause = cause.getCause()) {
                 if (cause instanceof SQLException sql && "P0001".equals(sql.getSQLState())
-                        && sql.getMessage() != null
-                        && RECHAZOS.stream().anyMatch(prefix -> sql.getMessage().startsWith(prefix)
-                                || sql.getMessage().startsWith("ERROR: " + prefix))) {
-                    throw new FinalizarViajeNegocioException(exception);
+                        && sql.getMessage() != null) {
+                    String mensaje = mensajePrincipal(sql.getMessage());
+                    if (!mensaje.isBlank()) {
+                        String limpio = mensaje.startsWith("Error: ")
+                                ? mensaje.substring("Error: ".length())
+                                : mensaje;
+                        throw new FinalizarViajeNegocioException(limpio, exception);
+                    }
                 }
             }
             throw exception;
