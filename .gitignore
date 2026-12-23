@@ -1,0 +1,33 @@
+# Archivos personales de agentes y asistentes de IA
+.github/
+.copilotignore
+.copilot/
+BITACORA.md
+
+# Configuración y estado local de herramientas
+.idea/
+.vscode/
+*.iml
+*.iws
+*.ipr
+
+# Variables de entorno y secretos locales
+.env
+.env.*
+!.env.example
+
+# Archivos temporales del sistema y editores
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Artefactos de compilación y dependencias
+target/
+node_modules/
+dist/
+
+# Planes y bitácora personales locales (se comparten fuera de Git)
+PLAN.md
+planes_equipo/
+LOG.md
