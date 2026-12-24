@@ -21,10 +21,19 @@ async function iniciar(idVehiculo) {
   return data;
 }
 
-async function finalizar(idViaje, idEstacionDestino) {
-  await http.post(`/api/viajes/${idViaje}/finalizar`, {
+async function finalizar(idViaje, idEstacionDestino, trayectoriaGeoJson) {
+  const { data } = await http.post(`/api/viajes/${idViaje}/finalizar`, {
     idEstacionDestino,
+    trayectoriaGeoJson,
   });
+  return { data };
+}
+
+async function getTrayectoria(idViaje, signal) {
+  const { data } = await http.get(`/api/viajes/${idViaje}/trayectoria`, {
+    signal,
+  });
+  return data;
 }
 
 export default {
@@ -32,4 +41,5 @@ export default {
   getResumenMensual,
   iniciar,
   finalizar,
+  getTrayectoria,
 };
