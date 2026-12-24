@@ -634,6 +634,214 @@ BEGIN
 END;
 $$;
 
+-- === [BE-2] Zhino ===
+-- Viajes espaciales (PostGIS): validación de área de operación y anclaje virtual de 30 m,
+-- distancia real recorrida con ST_Length sobre geography y advertencias por zonas de velocidad reducida.
+-- Depende de las tablas y columnas espaciales de BE-1 (CONTRATO.md §3).
+
+-- Trigger 1. Impide finalizar un viaje fuera del área de operación o a más de 30 m de la estación destino.
+CREATE OR REPLACE FUNCTION validar_fin_viaje_espacial()
+RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_ubicacion_estacion GEOMETRY(Point, 4326);
+BEGIN
+    IF NEW.ubicacion_fin IS NULL THEN
+        RAISE EXCEPTION 'Error: Debe indicar la ubicación final del vehículo.';
+    END IF;
+
+    -- Contención topológica sobre geometry para aprovechar el índice GIST.
+    IF NOT EXISTS (
+        SELECT 1
+        FROM zonas_operacion z
+        WHERE z.activa = TRUE
+          AND ST_Contains(z.poligono, NEW.ubicacion_fin)
+    ) THEN
+        RAISE EXCEPTION 'Error: No se puede finalizar el viaje fuera del área de operación habilitada.';
+    END IF;
+
+    SELECT e.ubicacion INTO v_ubicacion_estacion
+    FROM estaciones e
+    WHERE e.id_estacion = NEW.id_destino;
+
+    IF v_ubicacion_estacion IS NULL THEN
+        RAISE EXCEPTION 'Error: La estación de destino % no tiene ubicación registrada.', NEW.id_destino;
+    END IF;
+
+    -- Anclaje virtual: metros reales mediante geography.
+    IF NOT ST_DWithin(v_ubicacion_estacion::geography, NEW.ubicacion_fin::geography, 30.0) THEN
+        RAISE EXCEPTION 'Error: El vehículo se encuentra a % metros de la estación de destino (máximo permitido: 30 m para anclaje virtual).',
+            ROUND(ST_Distance(v_ubicacion_estacion::geography, NEW.ubicacion_fin::geography)::NUMERIC, 1);
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trigger_validar_fin_viaje_espacial
+BEFORE UPDATE ON viajes
+FOR EACH ROW
+WHEN (OLD.estado_viaje = 'Activo' AND NEW.estado_viaje = 'Finalizado')
+EXECUTE FUNCTION validar_fin_viaje_espacial();
+
+-- Procedimiento: finalizar_viaje ahora recibe la trayectoria GPS (GeoJSON LineString, opcional),
+-- calcula la distancia real en metros y la guarda junto al cobro en una sola transacción.
+-- Se elimina la firma anterior para evitar una sobrecarga ambigua.
+DROP PROCEDURE IF EXISTS finalizar_viaje(BIGINT, BIGINT);
+
+CREATE OR REPLACE PROCEDURE finalizar_viaje(
+    p_id_viaje BIGINT,
+    p_id_estacion_destino BIGINT,
+    p_trayectoria_geojson TEXT DEFAULT NULL
+)
+LANGUAGE plpgsql AS $$
+DECLARE
+    var_minutos_uso INT;
+    var_id_usuario BIGINT;
+    var_id_vehiculo BIGINT;
+    var_id_tarifa BIGINT;
+    var_id_origen BIGINT;
+    var_fecha_inicio TIMESTAMP;
+    var_fecha_fin TIMESTAMP := NOW();
+    var_valor_desbloqueo DECIMAL(10,2);
+    var_valor_minuto DECIMAL(10,2);
+    var_costo_final DECIMAL(12,2);
+    var_id_billetera BIGINT;
+    var_capacidad_destino INT;
+    var_ocupacion_destino BIGINT;
+    var_trayectoria GEOMETRY;
+    var_ubicacion_fin GEOMETRY;
+    var_distancia_metros DECIMAL(10,2);
+BEGIN
+    -- Estación de destino (se bloquea primero, igual que el backend, para evitar interbloqueos).
+    SELECT capacidad INTO var_capacidad_destino
+    FROM estaciones
+    WHERE id_estacion = p_id_estacion_destino AND estacion_activa = TRUE
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Error: La estación de destino % no existe o está inactiva.', p_id_estacion_destino;
+    END IF;
+
+    -- Viaje activo.
+    SELECT fecha_inicio, id_usuario, id_vehiculo, id_tarifa, id_origen
+    INTO var_fecha_inicio, var_id_usuario, var_id_vehiculo, var_id_tarifa, var_id_origen
+    FROM viajes
+    WHERE id_viaje = p_id_viaje AND estado_viaje = 'Activo'
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Error: El viaje % no existe o ya está Finalizado.', p_id_viaje;
+    END IF;
+
+    -- Cupo de la estación de destino.
+    SELECT COUNT(*) INTO var_ocupacion_destino
+    FROM vehiculos
+    WHERE id_estacion = p_id_estacion_destino;
+
+    IF var_ocupacion_destino + 1 > var_capacidad_destino THEN
+        RAISE EXCEPTION 'Error: La estación de destino % está llena (ocupación: %, capacidad: %).',
+            p_id_estacion_destino, var_ocupacion_destino, var_capacidad_destino;
+    END IF;
+
+    -- Trayectoria GPS: GeoJSON recibido o, por retrocompatibilidad, línea recta origen-destino.
+    IF p_trayectoria_geojson IS NOT NULL THEN
+        BEGIN
+            var_trayectoria := ST_SetSRID(ST_GeomFromGeoJSON(p_trayectoria_geojson), 4326);
+        EXCEPTION WHEN OTHERS THEN
+            RAISE EXCEPTION 'Error: La trayectoria GeoJSON no es válida.';
+        END;
+
+        IF var_trayectoria IS NULL OR ST_GeometryType(var_trayectoria) <> 'ST_LineString' THEN
+            RAISE EXCEPTION 'Error: La trayectoria debe ser un GeoJSON de tipo LineString.';
+        END IF;
+        IF ST_NPoints(var_trayectoria) < 2 OR NOT ST_IsValid(var_trayectoria) THEN
+            RAISE EXCEPTION 'Error: La trayectoria debe ser una línea válida con al menos 2 puntos distintos.';
+        END IF;
+    ELSE
+        SELECT ST_MakeLine(eo.ubicacion, ed.ubicacion) INTO var_trayectoria
+        FROM estaciones eo, estaciones ed
+        WHERE eo.id_estacion = var_id_origen
+          AND ed.id_estacion = p_id_estacion_destino;
+
+        IF var_trayectoria IS NULL THEN
+            RAISE EXCEPTION 'Error: No se pudo determinar la trayectoria del viaje %.', p_id_viaje;
+        END IF;
+    END IF;
+
+    var_ubicacion_fin := ST_EndPoint(var_trayectoria);
+
+    -- Distancia real recorrida en metros (geography).
+    var_distancia_metros := ROUND(ST_Length(var_trayectoria::geography)::NUMERIC, 2);
+
+    -- Minutos de uso (mínimo 1).
+    var_minutos_uso := GREATEST(1, CEIL(EXTRACT(EPOCH FROM (var_fecha_fin - var_fecha_inicio)) / 60.0))::INT;
+
+    -- Tarifa del viaje.
+    SELECT valor_desbloqueo, valor_minuto
+    INTO var_valor_desbloqueo, var_valor_minuto
+    FROM tarifas
+    WHERE id_tarifa = var_id_tarifa;
+
+    var_costo_final := var_valor_desbloqueo + (var_minutos_uso * var_valor_minuto);
+
+    -- Cierre del viaje: dispara trigger_validar_fin_viaje_espacial y trigger_detectar_zonas_velocidad_reducida.
+    UPDATE viajes
+    SET fecha_fin = var_fecha_fin,
+        minutos_viaje = var_minutos_uso,
+        costo = var_costo_final,
+        id_destino = p_id_estacion_destino,
+        trayectoria = var_trayectoria,
+        ubicacion_fin = var_ubicacion_fin,
+        distancia_metros = var_distancia_metros,
+        estado_viaje = 'Finalizado'
+    WHERE id_viaje = p_id_viaje;
+
+    -- Cobro en la billetera y movimiento.
+    UPDATE billeteras
+    SET saldo = saldo - var_costo_final
+    WHERE id_usuario = var_id_usuario
+    RETURNING id_billetera INTO var_id_billetera;
+
+    INSERT INTO movimientos_billeteras (id_billetera, id_viaje, tipo_movimiento, monto, fecha_movimiento)
+    VALUES (var_id_billetera, p_id_viaje, 'Cobro_viaje', var_costo_final, var_fecha_fin);
+
+    -- Vehículo anclado en el destino.
+    UPDATE vehiculos
+    SET id_estacion = p_id_estacion_destino,
+        estado_vehiculo = 'Disponible'
+    WHERE id_vehiculo = var_id_vehiculo;
+END;
+$$;
+
+-- Trigger 2. Registra una advertencia por cada zona de velocidad reducida que intersecta la trayectoria.
+CREATE OR REPLACE FUNCTION detectar_zonas_velocidad_reducida()
+RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO advertencias_usuarios (id_usuario, id_viaje, id_zona_velocidad, mensaje, fecha_advertencia)
+    SELECT NEW.id_usuario,
+           NEW.id_viaje,
+           z.id_zona_velocidad,
+           format('Advertencia: Tu trayectoria atravesó la zona de velocidad reducida "%s" (%s, máximo %s km/h).',
+                  z.nombre_zona, z.tipo_zona, z.velocidad_maxima_kmh),
+           COALESCE(NEW.fecha_fin, NOW())
+    FROM zonas_velocidad_reducida z
+    WHERE z.activa = TRUE
+      AND ST_Intersects(NEW.trayectoria, z.poligono)
+    ON CONFLICT (id_viaje, id_zona_velocidad) DO NOTHING;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trigger_detectar_zonas_velocidad_reducida
+AFTER UPDATE ON viajes
+FOR EACH ROW
+WHEN (OLD.estado_viaje = 'Activo' AND NEW.estado_viaje = 'Finalizado' AND NEW.trayectoria IS NOT NULL)
+EXECUTE FUNCTION detectar_zonas_velocidad_reducida();
+-- === Fin [BE-2] Zhino ===
+
 -- Datos de prueba
 
 BEGIN;

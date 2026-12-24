@@ -8,6 +8,8 @@ import org.springframework.stereotype.Repository;
 
 import cl.usach.bda.backend.dto.ResumenMensualDTO;
 import cl.usach.bda.backend.dto.ViajeHistorialDTO;
+import cl.usach.bda.backend.dto.FinalizarViajeResponseDTO;
+import java.sql.Types;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -34,6 +36,7 @@ public class ViajeRepository {
                     .fechaFin(rs.getObject("fecha_fin", LocalDateTime.class))
                     .minutosViaje(rs.getObject("minutos_viaje", Integer.class))
                     .costo(rs.getObject("costo", BigDecimal.class))
+                    .distanciaMetros(rs.getObject("distancia_metros", BigDecimal.class))
                     .estadoViaje(rs.getString("estado_viaje"))
                     .build();
 
@@ -103,14 +106,61 @@ public class ViajeRepository {
                 (rs, row) -> rs.getLong("id_usuario"), idViaje).stream().findFirst();
     }
 
-    // Tarea 3: Llama al procedimiento finalizar_viaje.
-    public void finalizar(Long idViaje, Long idEstacionDestino) {
-        jdbcTemplate.execute("CALL finalizar_viaje(?, ?)", (PreparedStatementCallback<Void>) statement -> {
+    // Tarea 3: Llama al procedimiento finalizar_viaje con la trayectoria GPS opcional (GeoJSON LineString).
+    public void finalizar(Long idViaje, Long idEstacionDestino, String trayectoriaGeoJson) {
+        jdbcTemplate.execute("CALL finalizar_viaje(?, ?, ?::text)", (PreparedStatementCallback<Void>) statement -> {
             statement.setLong(1, idViaje);
             statement.setLong(2, idEstacionDestino);
+            if (trayectoriaGeoJson == null) {
+                statement.setNull(3, Types.VARCHAR);
+            } else {
+                statement.setString(3, trayectoriaGeoJson);
+            }
             statement.execute();
             return null;
         });
+    }
+
+    public Optional<FinalizarViajeResponseDTO> obtenerResumenCierre(Long idViaje) {
+        return jdbcTemplate.query(
+                "SELECT id_viaje, minutos_viaje, distancia_metros, costo FROM viajes WHERE id_viaje = ?",
+                (rs, row) -> new FinalizarViajeResponseDTO(
+                        rs.getLong("id_viaje"),
+                        rs.getObject("minutos_viaje", Integer.class),
+                        rs.getBigDecimal("distancia_metros"),
+                        rs.getBigDecimal("costo"),
+                        List.of()),
+                idViaje).stream().findFirst();
+    }
+
+    public Optional<String> obtenerTrayectoriaGeoJson(Long idViaje) {
+        String sql = """
+                SELECT jsonb_build_object(
+                    'type', 'Feature',
+                    'id', v.id_viaje,
+                    'geometry', ST_AsGeoJSON(v.trayectoria)::jsonb,
+                    'properties', jsonb_build_object(
+                        'idViaje', v.id_viaje,
+                        'estacionOrigen', eo.nombre_estacion,
+                        'estacionDestino', ed.nombre_estacion,
+                        'distanciaMetros', v.distancia_metros,
+                        'estadoViaje', v.estado_viaje,
+                        'fechaInicio', v.fecha_inicio,
+                        'fechaFin', v.fecha_fin
+                    )
+                )::text AS feature
+                FROM viajes v
+                JOIN estaciones eo ON eo.id_estacion = v.id_origen
+                LEFT JOIN estaciones ed ON ed.id_estacion = v.id_destino
+                WHERE v.id_viaje = ?
+                """;
+        return jdbcTemplate.query(sql, (rs, row) -> rs.getString("feature"), idViaje)
+                .stream().findFirst();
+    }
+
+    public Optional<Long> obtenerPropietario(Long idViaje) {
+        return jdbcTemplate.query("SELECT id_usuario FROM viajes WHERE id_viaje = ?",
+                (rs, row) -> rs.getLong("id_usuario"), idViaje).stream().findFirst();
     }
 
     // Tarea 10: Llama a fn_resumen_mensual_usuario, que calcula viajes, minutos y gasto.
@@ -143,7 +193,8 @@ public class ViajeRepository {
                     v.fecha_fin,
                     v.minutos_viaje,
                     v.costo,
-                    v.estado_viaje
+                    v.estado_viaje,
+                    v.distancia_metros
                 FROM viajes v
                 JOIN vehiculos ve ON ve.id_vehiculo = v.id_vehiculo
                 JOIN tipos_vehiculos tv ON tv.id_tipo_vehiculo = ve.id_tipo_vehiculo
@@ -163,7 +214,8 @@ public class ViajeRepository {
                 rs.getObject("fecha_fin", LocalDateTime.class),
                 rs.getObject("minutos_viaje", Integer.class),
                 rs.getBigDecimal("costo"),
-                rs.getString("estado_viaje")
+                rs.getString("estado_viaje"),
+                rs.getBigDecimal("distancia_metros")
         ), idUsuario, limite);
     }
 }

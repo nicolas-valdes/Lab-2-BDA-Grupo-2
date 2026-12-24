@@ -13,6 +13,7 @@ public record ViajeHistorialDTO(
         LocalDateTime fechaFin,
         Integer minutosViaje,
         BigDecimal costo,
-        String estadoViaje
+        String estadoViaje,
+        BigDecimal distanciaMetros
 ) {
 }

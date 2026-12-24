@@ -7,11 +7,14 @@ import cl.usach.bda.backend.dto.ResumenMensualDTO;
 import cl.usach.bda.backend.dto.ViajeHistorialDTO;
 import cl.usach.bda.backend.entities.ViajeEntity;
 import cl.usach.bda.backend.service.ViajeService;
+import cl.usach.bda.backend.dto.FinalizarViajeResponseDTO;
 import jakarta.validation.Valid;
 
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.Authentication;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -56,13 +59,22 @@ public class ViajeController {
         return ResponseEntity.noContent().build();
     }
 
-    // Tarea 3: Finaliza un viaje propio llamando al procedimiento finalizar_viaje.
-        @PostMapping("/{idViaje}/finalizar")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void finalizar(@PathVariable("idViaje") Long idViaje,
-                          @Valid @RequestBody FinalizarViajeRequestDTO solicitud,
-                          @AuthenticationPrincipal Long idUsuario) {
-        service.finalizar(idViaje, solicitud.idEstacionDestino(), idUsuario);
+    // Tarea 3: Finaliza un viaje propio y devuelve el resumen con distancia real y advertencias.
+    @PostMapping("/{idViaje}/finalizar")
+    public FinalizarViajeResponseDTO finalizar(@PathVariable("idViaje") Long idViaje,
+                                               @Valid @RequestBody FinalizarViajeRequestDTO solicitud,
+                                               @AuthenticationPrincipal Long idUsuario) {
+        return service.finalizar(idViaje, solicitud.idEstacionDestino(),
+                solicitud.trayectoriaGeoJson(), idUsuario);
+    }
+
+    @GetMapping(value = "/{idViaje}/trayectoria", produces = MediaType.APPLICATION_JSON_VALUE)
+    public String trayectoria(@PathVariable("idViaje") Long idViaje,
+                              Authentication authentication,
+                              @AuthenticationPrincipal Long idUsuario) {
+        boolean esOperador = authentication.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_Operador".equals(a.getAuthority()));
+        return service.obtenerTrayectoria(idViaje, idUsuario, esOperador);
     }
 
     // Tarea 10: Resumen mensual del usuario autenticado.
