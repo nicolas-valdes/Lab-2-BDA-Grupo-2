@@ -36,6 +36,15 @@
   line-height: 1.6;
 }
 
+.panel-usuario__mapa {
+  margin-bottom: 24px;
+  padding: 24px;
+  border: 1px solid #dce8e3;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 4px 18px rgba(24, 66, 52, 0.04);
+}
+
 .panel-usuario__resumen {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -138,6 +147,10 @@
 
   .panel-usuario__encabezado {
     padding: 24px;
+  }
+
+  .panel-usuario__mapa {
+    padding: 16px;
   }
 
   .panel-usuario__resumen {
