@@ -634,6 +634,129 @@ BEGIN
 END;
 $$;
 
+-- === [BE-3] El Inferencial ===
+
+CREATE OR REPLACE FUNCTION fn_sugerir_origen_rebalanceo(
+    p_id_estacion_destino BIGINT,
+    p_id_tipo_vehiculo BIGINT,
+    p_cantidad_vehiculos INT
+)
+RETURNS TABLE (
+    id_estacion_origen BIGINT,
+    nombre_estacion VARCHAR,
+    disponibles_tipo BIGINT,
+    distancia_metros NUMERIC
+)
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_ubicacion_destino geography;
+BEGIN
+    IF p_cantidad_vehiculos IS NULL OR p_cantidad_vehiculos <= 0 THEN
+        RAISE EXCEPTION 'Error: La cantidad de vehículos debe ser mayor que cero.';
+    END IF;
+
+    IF p_id_estacion_destino IS NULL THEN
+        RAISE EXCEPTION 'Error: Debe indicar la estación de destino.';
+    END IF;
+
+    SELECT e.ubicacion::geography INTO v_ubicacion_destino
+    FROM estaciones e
+    WHERE e.id_estacion = p_id_estacion_destino AND e.estacion_activa = TRUE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Error: La estación de destino % no existe o está inactiva.', p_id_estacion_destino;
+    END IF;
+
+    IF p_id_tipo_vehiculo IS NULL THEN
+        RAISE EXCEPTION 'Error: Debe indicar el tipo de vehículo.';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM tipos_vehiculos t WHERE t.id_tipo_vehiculo = p_id_tipo_vehiculo
+    ) THEN
+        RAISE EXCEPTION 'Error: El tipo de vehículo % no existe.', p_id_tipo_vehiculo;
+    END IF;
+
+    RETURN QUERY
+    WITH excedentes AS (
+        SELECT v.id_estacion, COUNT(*) AS disponibles
+        FROM vehiculos v
+        WHERE v.id_tipo_vehiculo = p_id_tipo_vehiculo
+          AND v.estado_vehiculo = 'Disponible'
+          AND v.id_estacion <> p_id_estacion_destino
+        GROUP BY v.id_estacion
+        -- Criterio provisional: conservar al menos un vehículo disponible del mismo tipo.
+        HAVING COUNT(*) > p_cantidad_vehiculos
+    )
+    SELECT e.id_estacion,
+           e.nombre_estacion,
+           x.disponibles,
+           ST_Distance(e.ubicacion::geography, v_ubicacion_destino)::NUMERIC AS distancia
+    FROM excedentes x
+    JOIN estaciones e ON e.id_estacion = x.id_estacion
+    WHERE e.estacion_activa = TRUE
+    ORDER BY distancia ASC, x.disponibles DESC, e.id_estacion ASC
+    LIMIT 1;
+END;
+$$;
+
+-- Corredores de mayor uso: una fila por sector, incluidos los sectores sin viajes.
+CREATE MATERIALIZED VIEW mv_corredores_mayor_uso AS
+WITH viajes_por_sector AS (
+    SELECT s.id_sector,
+           COUNT(DISTINCT v.id_viaje) AS total_viajes,
+           COUNT(DISTINCT v.id_usuario) AS usuarios_unicos,
+           -- El recorte puede contener puntos y líneas. Solo las líneas aportan metros.
+           COALESCE(ROUND(SUM(ST_Length(
+               ST_CollectionExtract(ST_Intersection(s.poligono, v.trayectoria), 2)::geography
+           ))::NUMERIC, 2), 0) AS distancia_corredor_metros
+    FROM sectores_ciudad s
+    LEFT JOIN viajes v ON v.estado_viaje = 'Finalizado'
+        AND v.trayectoria IS NOT NULL
+        AND ST_Intersects(s.poligono, v.trayectoria)
+    GROUP BY s.id_sector
+)
+SELECT s.id_sector,
+       s.nombre_sector,
+       s.comuna,
+       v.total_viajes,
+       v.usuarios_unicos,
+       v.distancia_corredor_metros,
+       e.estaciones_actuales_sector,
+       ROUND(v.total_viajes::NUMERIC / GREATEST(e.estaciones_actuales_sector, 1), 2) AS indice_prioridad,
+       s.poligono
+FROM sectores_ciudad s
+JOIN viajes_por_sector v ON v.id_sector = s.id_sector
+CROSS JOIN LATERAL (
+    SELECT COUNT(*) AS estaciones_actuales_sector
+    FROM estaciones e
+    WHERE e.estacion_activa = TRUE
+      AND ST_Contains(s.poligono, e.ubicacion)
+) e
+WITH DATA;
+
+CREATE UNIQUE INDEX idx_mv_corredores_id_sector
+ON mv_corredores_mayor_uso (id_sector);
+
+CREATE INDEX idx_mv_corredores_mayor_uso_poligono_gist
+ON mv_corredores_mayor_uso USING GIST (poligono);
+
+CREATE OR REPLACE FUNCTION fn_refrescar_corredores_mayor_uso()
+RETURNS void AS $$
+BEGIN
+    REFRESH MATERIALIZED VIEW CONCURRENTLY mv_corredores_mayor_uso;
+END;
+$$ LANGUAGE plpgsql;
+
+SELECT cron.schedule(
+    'refrescar_corredores_mayor_uso',
+    '0 * * * *',
+    $$SELECT fn_refrescar_corredores_mayor_uso();$$
+);
+
+-- Al integrar los datos semilla de BE-1, ejecutar el refresco al final de la carga:
+-- SELECT fn_refrescar_corredores_mayor_uso();
+
 -- Datos de prueba
 
 BEGIN;

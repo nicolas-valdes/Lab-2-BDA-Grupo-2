@@ -110,7 +110,7 @@ Si al momento de seguir el manual de instalación el sistema no funciona, no com
 - [ ] **Procedimiento Almacenado (`finalizar_viaje` + `ST_Length`):** Actualizar `finalizar_viaje` para procesar la trayectoria GPS, calcular la distancia real recorrida en metros mediante `ST_Length(trayectoria::geography)` y almacenarla junto al cobro del viaje en una sola transacción.
 - [ ] **Zonas de Velocidad Reducida (`ST_Intersects`):** Implementar detección automática (`trigger_detectar_zonas_velocidad_reducida`) de viajes cuya trayectoria intersecta (`ST_Intersects`) zonas de velocidad reducida, registrando la advertencia en `advertencias_usuarios`.
 - [ ] **Rebalanceo Inteligente (`ST_Distance`):** Implementar selección automática de la estación activa con exceso más cercana (`ST_Distance` sobre `geography`) para abastecer una estación con déficit minimizando el recorrido del camión (`fn_sugerir_origen_rebalanceo` + `rebalancear_flota_inteligente`).
-- [ ] **Vista Materializada (`"Corredores de Mayor Uso"`):** Crear `mv_corredores_mayor_uso` agrupando las trayectorias de viajes por `sectores_ciudad`, con índice único, función de refresco concurrente y programación automática con `pg_cron`.
+- [x] **Vista Materializada (`"Corredores de Mayor Uso"`):** Crear `mv_corredores_mayor_uso` agrupando las trayectorias de viajes por `sectores_ciudad`, con índice único, función de refresco concurrente y programación automática con `pg_cron`.
 
 ### D. Capa de Servicios Backend (API REST + GeoJSON sin ORM)
 - [ ] Crear estructura/DTOs GeoJSON RFC 7946 (`Feature` y `FeatureCollection`) compatibles con Spring Boot `4.0.8` y Jackson 3 (`tools.jackson.*`).
@@ -118,7 +118,7 @@ Si al momento de seguir el manual de instalación el sistema no funciona, no com
 - [ ] Actualizar `POST /api/viajes/{id}/finalizar` para recibir trayectoria/ubicación GPS en GeoJSON, devolver distancia real y propagar rechazos `409` del trigger PostGIS; añadir `GET /api/viajes/{id}/trayectoria`.
 - [ ] Exponer endpoints de advertencias de velocidad reducida (`GET /api/advertencias/mis-advertencias` para `Usuario` y `GET /api/advertencias` para `Operador`).
 - [ ] Exponer endpoints de Rebalanceo Inteligente (`GET /api/rebalanceos/sugerencia` y `POST /api/rebalanceos/inteligente`) para `Operador`.
-- [ ] Exponer endpoint GeoJSON del Mapa de Calor `GET /api/reportes/corredores-mayor-uso` (y refresco manual `POST /api/reportes/corredores-mayor-uso/refrescar`) para `Operador`.
+- [x] Exponer endpoint GeoJSON del Mapa de Calor `GET /api/reportes/corredores-mayor-uso` (y refresco manual `POST /api/reportes/corredores-mayor-uso/refrescar`) para `Operador`.
 - [ ] Proteger todas las nuevas rutas por rol (`ROLE_Usuario` / `ROLE_Operador`) en `SecurityConfig.java`.
 
 ### E. Interfaz Web Frontend (React 19 + Mapas Interactivos)
