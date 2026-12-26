@@ -12,6 +12,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TablePagination,
   TableHead,
   TableRow,
   TextField,
@@ -99,6 +100,9 @@ export default function AuditoriaPage() {
   const [fechaDesde, setFechaDesde] = useState('');
   const [fechaHasta, setFechaHasta] = useState('');
 
+  const [pagina, setPagina] = useState(0);
+  const [filasPorPagina, setFilasPorPagina] = useState(10);
+
   const cargar = useCallback(async () => {
     setCargando(true);
     setError('');
@@ -170,6 +174,12 @@ export default function AuditoriaPage() {
       });
   }, [auditorias, busqueda, filtroEstado, fechaDesde, fechaHasta]);
 
+
+  const auditoriasPaginadas = useMemo(() => {
+    const inicio = pagina * filasPorPagina;
+    return filtradas.slice(inicio, inicio + filasPorPagina);
+  }, [filtradas, pagina, filasPorPagina]);
+
   const resumen = useMemo(
     () => ({
       total: auditorias.length,
@@ -197,6 +207,7 @@ export default function AuditoriaPage() {
     setFiltroEstado('');
     setFechaDesde('');
     setFechaHasta('');
+    setPagina(0);
   };
 
   const tarjetas = [
@@ -271,7 +282,7 @@ export default function AuditoriaPage() {
             label="Buscar"
             placeholder="Vehículo, operador o motivo"
             value={busqueda}
-            onChange={(event) => setBusqueda(event.target.value)}
+            onChange={(event) => {setBusqueda(event.target.value); setPagina(0);}}
             sx={{ minWidth: 260, flexGrow: 1 }}
             slotProps={{
               input: {
@@ -289,7 +300,7 @@ export default function AuditoriaPage() {
             size="small"
             label="Estado nuevo"
             value={filtroEstado}
-            onChange={(event) => setFiltroEstado(event.target.value)}
+            onChange={(event) => {setFiltroEstado(event.target.value); setPagina(0);}}
             sx={{ minWidth: 180 }}
           >
             <MenuItem value="">Todos</MenuItem>
@@ -305,7 +316,7 @@ export default function AuditoriaPage() {
             size="small"
             label="Desde"
             value={fechaDesde}
-            onChange={(event) => setFechaDesde(event.target.value)}
+            onChange={(event) => {setFechaDesde(event.target.value); setPagina(0);}}
             slotProps={{ inputLabel: { shrink: true } }}
             sx={{ minWidth: 160 }}
           />
@@ -315,7 +326,7 @@ export default function AuditoriaPage() {
             size="small"
             label="Hasta"
             value={fechaHasta}
-            onChange={(event) => setFechaHasta(event.target.value)}
+            onChange={(event) => {setFechaHasta(event.target.value); setPagina(0);}}
             slotProps={{ inputLabel: { shrink: true } }}
             sx={{ minWidth: 160 }}
           />
@@ -351,7 +362,7 @@ export default function AuditoriaPage() {
             </TableHead>
 
             <TableBody>
-              {filtradas.map((auditoria) => (
+              {auditoriasPaginadas.map((auditoria) => (
                 <TableRow key={auditoria.id} hover>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
                     {formatearFechaHora(auditoria.fecha)}
@@ -401,6 +412,22 @@ export default function AuditoriaPage() {
               )}
             </TableBody>
           </Table>
+          <TablePagination
+            component="div"
+            count={filtradas.length}
+            page={pagina}
+            onPageChange={(_, newPage) => setPagina(newPage)}
+            rowsPerPage={filasPorPagina}
+            onRowsPerPageChange={(event) => {
+              setFilasPorPagina(parseInt(event.target.value, 10));
+              setPagina(0);
+            }}
+            rowsPerPageOptions={[5, 10, 25, 50]}
+            labelRowsPerPage="Filas por página"
+            labelDisplayedRows={({ from, to, count }) =>
+              `${from}-${to} de ${count !== -1 ? count : `más de ${to}`}`
+            }
+          />
         </TableContainer>
       )}
     </Box>
