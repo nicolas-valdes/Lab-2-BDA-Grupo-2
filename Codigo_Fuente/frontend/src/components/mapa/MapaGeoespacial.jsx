@@ -162,6 +162,7 @@ function crearPopupSectorPorDefecto(feature) {
  * @param {{ estaciones?: object, areasOperacion?: object, zonasVelocidadReducida?: object, corredores?: object }} [props.capasGeoJson] Capas GeoJSON.
  * @param {object | Array<number[]> | null} [props.trayectoria] GeoJSON LineString o arreglo [lat, lng].
  * @param {[number, number] | null} [props.marcadorSeleccion] Marcador opcional [lat, lng].
+ * @param {Array<{ posicion: [number, number], etiqueta?: string, color?: string, radio?: number, borde?: string }>} [props.marcadores] Marcadores adicionales con color y tooltip.
  * @param {{ centro: [number, number], metros?: number } | null} [props.radioAnclaje] Círculo de anclaje virtual.
  * @param {(latLng: { lat: number, lng: number }) => void} [props.onClickMapa] Callback al hacer clic en el mapa.
  * @param {(feature: object) => object} [props.estiloSector] Estilo Leaflet personalizado para corredores/sectores.
@@ -175,6 +176,7 @@ export default function MapaGeoespacial({
   capasGeoJson = {},
   trayectoria = null,
   marcadorSeleccion = null,
+  marcadores = [],
   radioAnclaje = null,
   onClickMapa,
   estiloSector,
@@ -259,6 +261,7 @@ export default function MapaGeoespacial({
       trayectoria: L.layerGroup().addTo(mapa),
       radioAnclaje: L.layerGroup().addTo(mapa),
       estaciones: L.layerGroup().addTo(mapa),
+      marcadores: L.layerGroup().addTo(mapa),
       marcadorSeleccion: L.layerGroup().addTo(mapa),
     };
 
@@ -482,6 +485,46 @@ export default function MapaGeoespacial({
       },
     }).addTo(grupo);
   }, [estaciones]);
+
+  useEffect(() => {
+    const grupo = gruposRef.current?.marcadores;
+
+    if (!grupo) {
+      return;
+    }
+
+    grupo.clearLayers();
+
+    if (!Array.isArray(marcadores)) {
+      return;
+    }
+
+    marcadores.forEach((marcador) => {
+      const posicion = normalizarLatLng(marcador?.posicion);
+
+      if (!posicion) {
+        return;
+      }
+
+      const circulo = L.circleMarker(posicion, {
+        radius: marcador?.radio ?? 9,
+        color: marcador?.borde ?? '#ffffff',
+        weight: 3,
+        fillColor: marcador?.color ?? COLOR_SECUNDARIO,
+        fillOpacity: 1,
+      });
+
+      if (marcador?.etiqueta) {
+        circulo.bindTooltip(marcador.etiqueta, {
+          direction: 'top',
+          offset: [0, -8],
+        });
+      }
+
+      circulo.addTo(grupo);
+      circulo.bringToFront?.();
+    });
+  }, [marcadores]);
 
   useEffect(() => {
     const grupo = gruposRef.current?.marcadorSeleccion;
