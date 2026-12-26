@@ -13,6 +13,11 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TablePagination,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   TableHead,
   TableRow,
   TextField,
@@ -21,6 +26,7 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import AddIcon from '@mui/icons-material/Add';
+import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import estacionService from '../../services/estacionService';
 import EstacionFormDialog from '../../components/operador/EstacionFormDialog';
@@ -202,6 +208,33 @@ function Disponibles({ estacion }) {
   );
 }
 
+const REFERENCIAS_ESTACION = [
+  {clave: 'vehiculos', etiqueta: 'vehiculos anclados'},
+  {clave: 'viajes', etiqueta: 'viajes registrados'},
+  {clave: 'ordenes_rebalanceo', etiqueta: 'órdenes de rebalanceo'},
+]
+
+function obtenerErrorEliminacionEstacion(err, estacion) {
+  const mensaje = getErrorMessage(err);
+  const esClonflictofk = err?.response?.status === 409 || /foreign key constraint/i.test(mensaje);
+  
+  if (!esClonflictofk) {
+    return mensaje;
+  }
+
+  const referencias = REFERENCIAS_ESTACION.find(({clave}) => mensaje.includes(clave),);
+
+  const motivo = referencias
+    ? `tiene ${referencias.etiqueta} en la base de datos.`
+    : 'tiene vehiculos o historial asociados en la base de datos.';
+  
+  const accion = estacion.activa === false
+    ? 'La estación ya se encuentra inactiva para conservar su historial.'
+    : 'Para retirarla sin perder el historial, editela y desmarca "Estacion Activa".';
+    
+  return `No se puede eliminar la estación "${estacion.nombre}" porque ${motivo} ${accion}`;
+}
+
 export default function EstacionesPage() {
   const [estaciones, setEstaciones] = useState([]);
   const [cargando, setCargando] = useState(true);
@@ -212,6 +245,13 @@ export default function EstacionesPage() {
   const [filtroActiva, setFiltroActiva] = useState('');
   const [formAbierto, setFormAbierto] = useState(false);
   const [estacionEditando, setEstacionEditando] = useState(null);
+
+  const [exito, setExito] = useState('');
+  const [estacionAEliminar, setEstacionAEliminar] = useState(null);
+  const [eliminando, setEliminando] = useState(false);
+
+  const [pagina, setPagina] = useState(0);
+  const [filasPorPagina, setFilasPorPagina] = useState(10);
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -251,12 +291,14 @@ export default function EstacionesPage() {
           setAviso(
             'No se pudo cargar la disponibilidad. Se muestran los datos base de las estaciones.'
           );
+
         }
       } else if (disponibilidad.length > 0) {
         setEstaciones(disponibilidad.map(desdeDisponibilidad));
         setAviso(
           'Algunos datos de las estaciones no están disponibles. Se muestra la información de disponibilidad.'
         );
+
       } else {
         const motivo =
           resEstaciones.status === 'rejected'
@@ -294,6 +336,12 @@ export default function EstacionesPage() {
       return coincideTexto && coincideActiva;
     });
   }, [estaciones, busqueda, filtroActiva]);
+
+  const estacionesPaginadas = useMemo(() =>{
+    const inicio = pagina * filasPorPagina;
+    return filtradas.slice(inicio, inicio + filasPorPagina);
+  }, [filtradas, pagina, filasPorPagina]);
+
 
   const resumen = useMemo(() => {
     const todasConCapacidad =
@@ -347,10 +395,13 @@ export default function EstacionesPage() {
   const limpiarFiltros = () => {
     setBusqueda('');
     setFiltroActiva('');
+    setPagina(0);
   };
 
   const abrirCrearEstacion = () => {
     setEstacionEditando(null);
+    setEstacionAEliminar(null);
+    setExito('');
     setError('');
     setAviso('');
     setFormAbierto(true);
@@ -358,6 +409,7 @@ export default function EstacionesPage() {
 
   const abrirEditarEstacion = (estacion) => {
     setEstacionEditando(estacion);
+    setExito('');
     setError('');
     setAviso('');
     setFormAbierto(true);
@@ -371,8 +423,32 @@ export default function EstacionesPage() {
   const estacionGuardada = async () => {
     setFormAbierto(false);
     setEstacionEditando(null);
-    setAviso('Estación guardada correctamente.');
+    setExito('Estación guardada correctamente.');
     await cargar();
+  };
+
+  const eliminarEstacion = async () => {
+    if (!estacionAEliminar) return;
+
+    setEliminando(true);
+    setError('');
+    setExito('');
+    setAviso('');
+
+    try {
+      await estacionService.remove(estacionAEliminar.id);
+      setExito(`Estación "${estacionAEliminar.nombre}" eliminada correctamente.`);
+      setEstacionAEliminar(null);
+      if(pagina > 0 && pagina * filasPorPagina >= filtradas.length - 1) {
+        setPagina(0);
+      }
+      await cargar();
+    } catch (err) {
+      setError(obtenerErrorEliminacionEstacion(err, estacionAEliminar));
+      setEstacionAEliminar(null);
+    } finally {
+      setEliminando(false);
+    }
   };
 
   const tarjetas = [
@@ -477,6 +553,11 @@ export default function EstacionesPage() {
         </Alert>
       )}
 
+      {exito && ( 
+        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setExito('')}>
+        {exito}
+      </Alert>)}
+
       <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
         <Box
           sx={{
@@ -491,7 +572,7 @@ export default function EstacionesPage() {
             label="Buscar"
             placeholder="Nombre o dirección"
             value={busqueda}
-            onChange={(event) => setBusqueda(event.target.value)}
+            onChange={(event) => {setBusqueda(event.target.value); setPagina(0)}}
             sx={{ minWidth: 260, flexGrow: 1 }}
             slotProps={{
               input: {
@@ -509,7 +590,7 @@ export default function EstacionesPage() {
             size="small"
             label="Estado"
             value={filtroActiva}
-            onChange={(event) => setFiltroActiva(event.target.value)}
+            onChange={(event) => {setFiltroActiva(event.target.value); setPagina(0);}}
             sx={{ minWidth: 170 }}
           >
             {FILTROS_ACTIVA.map((filtro) => (
@@ -522,7 +603,7 @@ export default function EstacionesPage() {
           <Button
             variant="outlined"
             startIcon={<RefreshIcon />}
-            onClick={cargar}
+            onClick={() => {setExito(''); cargar();}}
             disabled={cargando}
           >
             Actualizar
@@ -553,7 +634,7 @@ export default function EstacionesPage() {
             </TableHead>
 
             <TableBody>
-              {filtradas.map((estacion) => (
+              {estacionesPaginadas.map((estacion) => (
                 <TableRow key={estacion.id} hover>
                   <TableCell>
                     <Typography variant="body2" sx={{ fontWeight: 700 }}>
@@ -589,13 +670,30 @@ export default function EstacionesPage() {
                   </TableCell>
 
                   <TableCell align="right">
-                    <Button
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        justifyContent: 'flex-end',
+                        gap: 1,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <Button
                       size="small"
                       startIcon={<EditIcon />}
                       onClick={() => abrirEditarEstacion(estacion)}
-                    >
-                      Editar
-                    </Button>
+                      >
+                        Editar
+                      </Button>
+                      <Button
+                        size="small"
+                        color="error"
+                        startIcon={<DeleteIcon />}
+                        onClick={() => { setError(''); setExito(''); setEstacionAEliminar(estacion); }}
+                      >
+                        Eliminar
+                      </Button>
+                    </Box>
                   </TableCell>
                 </TableRow>
               ))}
@@ -613,6 +711,17 @@ export default function EstacionesPage() {
               )}
             </TableBody>
           </Table>
+          <TablePagination
+              component = "div"
+              count = {filtradas.length}
+              page = {pagina}
+              onPageChange = {(_, nuevaPagina) => setPagina(nuevaPagina)}
+              rowsPerPage = {filasPorPagina}
+              onRowsPerPageChange = {(event) => {setFilasPorPagina(parseInt(event.target.value, 10)); setPagina(0);}}
+              rowsPerPageOptions = {[5, 10, 25, 50]}
+              labelRowsPerPage = "Filas por página"
+              labelDisplayedRows = {({ from, to, count }) => `${from}-${to} de ${count}`}
+            />
         </TableContainer>
       )}
 
@@ -622,6 +731,39 @@ export default function EstacionesPage() {
         onCerrar={cerrarFormulario}
         onGuardado={estacionGuardada}
       />
+
+      <Dialog
+        open={Boolean(estacionAEliminar)}
+        onClose={() => !eliminando && setEstacionAEliminar(null)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle>Eliminar estación</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            ¿Seguro que deseas eliminar la estación{' '}
+            <strong>{estacionAEliminar?.nombre}</strong>? Esta acción no se puede
+            deshacer.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button
+            onClick={() => setEstacionAEliminar(null)}
+            disabled={eliminando}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={eliminarEstacion}
+            disabled={eliminando}
+          >
+            {eliminando ? 'Eliminando...' : 'Eliminar'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
     </Box>
   );
 }
