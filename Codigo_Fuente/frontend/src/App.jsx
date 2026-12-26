@@ -15,6 +15,8 @@ import DemandaPage from './pages/operador/DemandaPage';
 import TarifasPage from './pages/operador/TarifasPage';
 import UsuariosPage from './pages/operador/UsuariosPage';
 import BilleterasPage from './pages/operador/BilleterasPage';
+import TiposVehiculosPage from './pages/operador/TiposVehiculosPage';
+import RolesPage from './pages/operador/RolesPage';
 
 import HistorialPage from './pages/usuario/HistorialPage';
 import ResumenMensualPage from './pages/usuario/ResumenMensualPage';
@@ -125,6 +127,8 @@ function ContenidoApp() {
             <Route path="tarifas" element={<TarifasPage />} />
             <Route path="usuarios" element={<UsuariosPage />} />
             <Route path="billeteras" element={<BilleterasPage />} />
+            <Route path="tipos-vehiculos" element={<TiposVehiculosPage />} />
+            <Route path="roles" element={<RolesPage />} />
           </Route>
         </Route>
 
