@@ -120,6 +120,8 @@ Si al momento de seguir el manual de instalación el sistema no funciona, no com
 - [ ] Actualizar `POST /api/viajes/{id}/finalizar` para recibir trayectoria/ubicación GPS en GeoJSON, devolver distancia real y propagar rechazos `409` del trigger PostGIS; añadir `GET /api/viajes/{id}/trayectoria`.
 - [ ] Exponer endpoints de advertencias de velocidad reducida (`GET /api/advertencias/mis-advertencias` para `Usuario` y `GET /api/advertencias` para `Operador`).
 - [ ] Exponer endpoints de Rebalanceo Inteligente (`GET /api/rebalanceos/sugerencia` y `POST /api/rebalanceos/inteligente`) para `Operador`.
+- [x] Exponer `distanciaTrasladoMetros` y `esInteligente` como atributos de solo lectura en el CRUD de órdenes de rebalanceo y verificarlo con el rebalanceo manual en una base temporal.
+- [ ] Verificar las órdenes de rebalanceo con las columnas definitivas de BE-1 en Docker Compose.
 - [x] Exponer endpoint GeoJSON del Mapa de Calor `GET /api/reportes/corredores-mayor-uso` (y refresco manual `POST /api/reportes/corredores-mayor-uso/refrescar`) para `Operador`.
 - [ ] Proteger todas las nuevas rutas por rol (`ROLE_Usuario` / `ROLE_Operador`) en `SecurityConfig.java`.
 

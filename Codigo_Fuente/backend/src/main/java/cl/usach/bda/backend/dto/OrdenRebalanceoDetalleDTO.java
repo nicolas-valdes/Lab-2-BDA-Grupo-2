@@ -1,5 +1,6 @@
 package cl.usach.bda.backend.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 public record OrdenRebalanceoDetalleDTO(
@@ -11,6 +12,8 @@ public record OrdenRebalanceoDetalleDTO(
         LocalDateTime fechaOrden,
         String estadoOrden,
         Long cantidadBicicletas,
-        Long cantidadScooters
+        Long cantidadScooters,
+        BigDecimal distanciaTrasladoMetros,
+        Boolean esInteligente
 ) {
 }
