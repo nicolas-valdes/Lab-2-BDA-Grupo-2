@@ -56,7 +56,8 @@ public class SecurityConfig {
                                 "/api/ordenes-rebalanceo/**",
                                 "/api/detalles-rebalanceo/**",
                                 "/api/auditorias-vehiculos/**",
-                                "/api/reportes/**"
+                                "/api/reportes/**",
+                                "/api/sectores-ciudad/**"
                         ).hasRole("Operador")
                         .anyRequest().authenticated()
                 );

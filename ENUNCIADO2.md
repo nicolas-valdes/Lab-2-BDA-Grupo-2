@@ -114,7 +114,9 @@ Si al momento de seguir el manual de instalación el sistema no funciona, no com
 
 ### D. Capa de Servicios Backend (API REST + GeoJSON sin ORM)
 - [ ] Crear estructura/DTOs GeoJSON RFC 7946 (`Feature` y `FeatureCollection`) compatibles con Spring Boot `4.0.8` y Jackson 3 (`tools.jackson.*`).
-- [ ] Exponer endpoints GeoJSON de lectura y CRUD administrativo para estaciones (`/api/estaciones/geojson`), áreas de operación (`/api/zonas-operacion`), zonas de velocidad reducida (`/api/zonas-velocidad-reducida`) y sectores (`/api/sectores-ciudad`).
+- [ ] Exponer endpoints GeoJSON de lectura y CRUD administrativo para estaciones (`/api/estaciones/geojson`), áreas de operación (`/api/zonas-operacion`) y zonas de velocidad reducida (`/api/zonas-velocidad-reducida`).
+- [x] Implementar el CRUD GeoJSON de sectores (`/api/sectores-ciudad`) para el rol `Operador` y verificarlo en una base temporal con PostgreSQL y PostGIS.
+- [ ] Verificar el CRUD de sectores y el refresco de corredores en Docker Compose con el esquema espacial y los datos semilla definitivos de BE-1.
 - [ ] Actualizar `POST /api/viajes/{id}/finalizar` para recibir trayectoria/ubicación GPS en GeoJSON, devolver distancia real y propagar rechazos `409` del trigger PostGIS; añadir `GET /api/viajes/{id}/trayectoria`.
 - [ ] Exponer endpoints de advertencias de velocidad reducida (`GET /api/advertencias/mis-advertencias` para `Usuario` y `GET /api/advertencias` para `Operador`).
 - [ ] Exponer endpoints de Rebalanceo Inteligente (`GET /api/rebalanceos/sugerencia` y `POST /api/rebalanceos/inteligente`) para `Operador`.
