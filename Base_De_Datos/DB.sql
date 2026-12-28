@@ -700,6 +700,116 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE PROCEDURE rebalancear_flota_inteligente(
+    p_id_estacion_destino BIGINT,
+    p_id_operador BIGINT,
+    p_cantidad_vehiculos INT,
+    p_id_tipo_vehiculo BIGINT
+)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_id_estacion_origen BIGINT;
+    v_ubicacion_origen GEOMETRY(Point, 4326);
+    v_ubicacion_destino GEOMETRY(Point, 4326);
+    v_capacidad_destino INT;
+    v_ocupacion_destino BIGINT;
+    v_vehiculos BIGINT[];
+    v_distancia_metros NUMERIC;
+    v_id_orden BIGINT;
+BEGIN
+    IF current_setting('transaction_isolation') = 'repeatable read' THEN
+        RAISE EXCEPTION 'Error: El rebalanceo inteligente no admite REPEATABLE READ; utilice READ COMMITTED.';
+    END IF;
+
+    SELECT s.id_estacion_origen INTO v_id_estacion_origen
+    FROM fn_sugerir_origen_rebalanceo(p_id_estacion_destino, p_id_tipo_vehiculo, p_cantidad_vehiculos) s;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Error: No existe otra estación activa con suficientes vehículos disponibles del tipo solicitado.';
+    END IF;
+
+    PERFORM id_estacion
+    FROM estaciones
+    WHERE id_estacion IN (v_id_estacion_origen, p_id_estacion_destino)
+    ORDER BY id_estacion
+    FOR UPDATE;
+
+    SELECT ubicacion INTO v_ubicacion_origen
+    FROM estaciones
+    WHERE id_estacion = v_id_estacion_origen AND estacion_activa = TRUE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Error: La estación de origen % no existe o está inactiva.', v_id_estacion_origen;
+    END IF;
+
+    SELECT ubicacion, capacidad INTO v_ubicacion_destino, v_capacidad_destino
+    FROM estaciones
+    WHERE id_estacion = p_id_estacion_destino AND estacion_activa = TRUE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Error: La estación de destino % no existe o está inactiva.', p_id_estacion_destino;
+    END IF;
+
+    PERFORM 1
+    FROM usuarios u
+    JOIN roles r ON r.id_rol = u.id_rol
+    WHERE u.id_usuario = p_id_operador
+      AND u.usuario_activo = TRUE
+      AND r.nombre_rol = 'Operador'
+    FOR SHARE OF u, r;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Error: El usuario % no existe, está inactivo o no tiene el rol Operador.', p_id_operador;
+    END IF;
+
+    SELECT COUNT(*) INTO v_ocupacion_destino
+    FROM vehiculos
+    WHERE id_estacion = p_id_estacion_destino;
+
+    IF v_ocupacion_destino + p_cantidad_vehiculos > v_capacidad_destino THEN
+        RAISE EXCEPTION 'Error: La estación de destino % no tiene capacidad para recibir % vehículos (ocupación: %, capacidad: %).',
+            p_id_estacion_destino, p_cantidad_vehiculos, v_ocupacion_destino, v_capacidad_destino;
+    END IF;
+
+    -- La última unidad queda disponible en origen y se bloquea hasta el fin de la transacción.
+    SELECT ARRAY(
+        SELECT id_vehiculo
+        FROM vehiculos
+        WHERE id_estacion = v_id_estacion_origen
+          AND estado_vehiculo = 'Disponible'
+          AND id_tipo_vehiculo = p_id_tipo_vehiculo
+        ORDER BY id_vehiculo
+        LIMIT (p_cantidad_vehiculos::BIGINT + 1)
+        FOR UPDATE
+    ) INTO v_vehiculos;
+
+    IF cardinality(v_vehiculos) <= p_cantidad_vehiculos THEN
+        RAISE EXCEPTION 'Error: La estación de origen % ya no dispone de vehículos suficientes para trasladar % y conservar uno del mismo tipo.',
+            v_id_estacion_origen, p_cantidad_vehiculos;
+    END IF;
+
+    v_distancia_metros := ROUND(ST_Distance(v_ubicacion_origen::geography, v_ubicacion_destino::geography)::NUMERIC, 2);
+    v_vehiculos := v_vehiculos[1:p_cantidad_vehiculos];
+
+    UPDATE vehiculos
+    SET id_estacion = p_id_estacion_destino
+    WHERE id_vehiculo = ANY(v_vehiculos);
+
+    INSERT INTO ordenes_rebalanceo (
+        id_estacion_origen, id_estacion_destino, id_operador, cantidad_vehiculos,
+        estado_orden, distancia_traslado_metros, es_inteligente
+    )
+    VALUES (
+        v_id_estacion_origen, p_id_estacion_destino, p_id_operador, p_cantidad_vehiculos,
+        'Completada', v_distancia_metros, TRUE
+    )
+    RETURNING id_orden INTO v_id_orden;
+
+    INSERT INTO detalles_rebalanceo (id_orden, id_vehiculo)
+    SELECT v_id_orden, unnest(v_vehiculos);
+END;
+$$;
+
 -- Corredores de mayor uso: una fila por sector, incluidos los sectores sin viajes.
 CREATE MATERIALIZED VIEW mv_corredores_mayor_uso AS
 WITH viajes_por_sector AS (
