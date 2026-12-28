@@ -1,11 +1,14 @@
 package cl.usach.bda.backend.service;
 
+import cl.usach.bda.backend.dto.RebalanceoInteligenteRequestDTO;
+import cl.usach.bda.backend.dto.RebalanceoInteligenteResponseDTO;
 import cl.usach.bda.backend.dto.RebalanceoRequestDTO;
 import cl.usach.bda.backend.dto.SugerenciaRebalanceoDTO;
 import cl.usach.bda.backend.exception.RebalanceoNegocioException;
 import cl.usach.bda.backend.repository.RebalanceoRepository;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.SQLException;
@@ -82,6 +85,21 @@ public class RebalanceoService {
                 }
             }
             throw exception;
+        }
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public RebalanceoInteligenteResponseDTO rebalancearInteligente(
+            RebalanceoInteligenteRequestDTO solicitud, Long idOperador) {
+        try {
+            repository.ejecutarRebalanceoInteligente(solicitud, idOperador);
+            return repository.obtenerOrdenInteligenteCreada(solicitud, idOperador);
+        } catch (DataAccessException ex) {
+            if (ex.getMostSpecificCause() instanceof SQLException sql
+                    && "P0001".equals(sql.getSQLState()) && sql.getMessage() != null) {
+                throw new RebalanceoNegocioException(mensajePrincipal(sql.getMessage()), ex);
+            }
+            throw new IllegalStateException("Falló el rebalanceo inteligente o la recuperación de su orden.", ex);
         }
     }
 

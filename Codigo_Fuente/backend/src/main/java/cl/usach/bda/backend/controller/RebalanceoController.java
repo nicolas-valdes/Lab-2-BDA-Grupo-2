@@ -1,5 +1,7 @@
 package cl.usach.bda.backend.controller;
 
+import cl.usach.bda.backend.dto.RebalanceoInteligenteRequestDTO;
+import cl.usach.bda.backend.dto.RebalanceoInteligenteResponseDTO;
 import cl.usach.bda.backend.dto.RebalanceoRequestDTO;
 import cl.usach.bda.backend.dto.SugerenciaRebalanceoDTO;
 import cl.usach.bda.backend.service.RebalanceoService;
@@ -43,5 +45,13 @@ public class RebalanceoController {
     public void rebalancear(@Valid @RequestBody RebalanceoRequestDTO solicitud,
                             @AuthenticationPrincipal Long idOperador) {
         service.rebalancear(solicitud, idOperador);
+    }
+
+    @PostMapping("/inteligente")
+    @ResponseStatus(HttpStatus.CREATED)
+    public RebalanceoInteligenteResponseDTO rebalancearInteligente(
+            @Valid @RequestBody RebalanceoInteligenteRequestDTO solicitud,
+            @AuthenticationPrincipal Long idOperador) {
+        return service.rebalancearInteligente(solicitud, idOperador);
     }
 }

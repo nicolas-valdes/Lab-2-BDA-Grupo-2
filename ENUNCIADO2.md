@@ -122,7 +122,8 @@ Si al momento de seguir el manual de instalación el sistema no funciona, no com
 - [ ] Exponer endpoints de advertencias de velocidad reducida (`GET /api/advertencias/mis-advertencias` para `Usuario` y `GET /api/advertencias` para `Operador`).
 - [x] Exponer `GET /api/rebalanceos/sugerencia` para `Operador` y verificar en PostgreSQL y PostGIS que la selección, el cupo y la ruta GeoJSON se calculan sin modificar datos.
 - [ ] Verificar `GET /api/rebalanceos/sugerencia` en Docker Compose con el esquema espacial y los datos semilla definitivos de BE-1.
-- [ ] Exponer `POST /api/rebalanceos/inteligente` para `Operador` cuando esté disponible el procedimiento de ejecución.
+- [x] Exponer `POST /api/rebalanceos/inteligente` para `Operador` y verificar en PostgreSQL y PostGIS la orden exacta bajo concurrencia, la respuesta `201`, los rechazos y el rollback si falla la recuperación.
+- [ ] Verificar `POST /api/rebalanceos/inteligente` en Docker Compose con el esquema y los datos semilla definitivos de BE-1.
 - [x] Exponer `distanciaTrasladoMetros` y `esInteligente` como atributos de solo lectura en el CRUD de órdenes de rebalanceo y verificarlo con el rebalanceo manual en una base temporal.
 - [ ] Verificar las órdenes de rebalanceo con las columnas definitivas de BE-1 en Docker Compose.
 - [x] Exponer endpoint GeoJSON del Mapa de Calor `GET /api/reportes/corredores-mayor-uso` (y refresco manual `POST /api/reportes/corredores-mayor-uso/refrescar`) para `Operador`.
