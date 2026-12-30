@@ -39,6 +39,18 @@ public class ZonaVelocidadReducidaRepository {
         return jdbcTemplate.query(sql, zonaVelocidadRowMapper);
     }
 
+    public List<ZonaVelocidadReducidaEntity> findActivas() {
+        String sql = """
+                SELECT id_zona_velocidad, nombre_zona, tipo_zona, velocidad_maxima_kmh,
+                       ST_AsGeoJSON(ST_ForcePolygonCCW(poligono)) AS poligono_geojson,
+                       activa
+                FROM zonas_velocidad_reducida
+                WHERE activa = TRUE
+                ORDER BY id_zona_velocidad
+                """;
+        return jdbcTemplate.query(sql, zonaVelocidadRowMapper);
+    }
+
     public byte[] obtenerPoligonoValido(String poligonoGeoJson) {
         String sql = """
                 WITH entrada AS (

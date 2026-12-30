@@ -78,6 +78,13 @@ public class ZonaVelocidadReducidaService {
         return GeoJsonFeatureCollectionDTO.of(features);
     }
 
+    public GeoJsonFeatureCollectionDTO listarActivas() {
+        List<GeoJsonFeatureDTO> features = repository.findActivas().stream()
+                .map(this::aFeature)
+                .toList();
+        return GeoJsonFeatureCollectionDTO.of(features);
+    }
+
     public GeoJsonFeatureDTO crear(ZonaVelocidadReducidaDTO solicitud) {
         validarDatosBasicos(solicitud);
         byte[] poligono = validarPoligono(solicitud.poligonoGeoJson(), true);

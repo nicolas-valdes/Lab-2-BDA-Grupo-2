@@ -71,6 +71,13 @@ public class ZonaOperacionService {
         return GeoJsonFeatureCollectionDTO.of(features);
     }
 
+    public GeoJsonFeatureCollectionDTO listarActivas() {
+        List<GeoJsonFeatureDTO> features = repository.findActivas().stream()
+                .map(this::aFeature)
+                .toList();
+        return GeoJsonFeatureCollectionDTO.of(features);
+    }
+
     public GeoJsonFeatureDTO crear(ZonaOperacionDTO solicitud) {
         validarDatosBasicos(solicitud);
         byte[] poligono = validarPoligono(solicitud.poligonoGeoJson(), true);

@@ -38,6 +38,18 @@ public class ZonaOperacionRepository {
         return jdbcTemplate.query(sql, zonaOperacionRowMapper);
     }
 
+    public List<ZonaOperacionEntity> findActivas() {
+        String sql = """
+                SELECT id_zona, nombre_zona, descripcion,
+                       ST_AsGeoJSON(ST_ForcePolygonCCW(poligono)) AS poligono_geojson,
+                       activa
+                FROM zonas_operacion
+                WHERE activa = TRUE
+                ORDER BY id_zona
+                """;
+        return jdbcTemplate.query(sql, zonaOperacionRowMapper);
+    }
+
     public byte[] obtenerPoligonoValido(String poligonoGeoJson) {
         String sql = """
                 WITH entrada AS (
