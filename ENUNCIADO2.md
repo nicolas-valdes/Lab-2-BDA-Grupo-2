@@ -98,12 +98,12 @@ Si al momento de seguir el manual de instalación el sistema no funciona, no com
 ### B. Infraestructura PostGIS, Modelo Espacial e Índices GIST
 - [x] Actualizar `Base_De_Datos/Dockerfile` para instalar `postgresql-16-postgis-3` y `postgresql-16-postgis-3-scripts` manteniendo `postgresql-16-cron`.
 - [x] Habilitar `CREATE EXTENSION IF NOT EXISTS postgis;` en `Base_De_Datos/DB.sql`.
-- [ ] **Componente Espacial 1 — Estaciones (`POINT`):** Añadir columna `ubicacion GEOMETRY(Point, 4326)` en `estaciones` (sincronizada con `longitud`/`latitud`) + índice `GIST` (`idx_estaciones_ubicacion_gist`).
-- [ ] **Componente Espacial 2 — Trayectorias de Viajes (`LINESTRING`):** Añadir `trayectoria GEOMETRY(LineString, 4326)`, `ubicacion_fin GEOMETRY(Point, 4326)` y `distancia_metros DECIMAL(10,2)` en `viajes` + índices `GIST` (`idx_viajes_trayectoria_gist`, `idx_viajes_ubicacion_fin_gist`).
-- [ ] **Componente Espacial 3 — Área de Operación (`POLYGON`):** Crear tabla `zonas_operacion` con `poligono GEOMETRY(Polygon, 4326)` + índice `GIST` (`idx_zonas_operacion_poligono_gist`).
-- [ ] **Componente Espacial 4 — Zonas de Velocidad Reducida (`POLYGON`):** Crear tabla `zonas_velocidad_reducida` con `poligono GEOMETRY(Polygon, 4326)` + índice `GIST` (`idx_zonas_velocidad_poligono_gist`) y tabla `advertencias_usuarios`.
-- [ ] **Componente Espacial 5 — Sectores de la Ciudad (`POLYGON`):** Crear tabla `sectores_ciudad` con `poligono GEOMETRY(Polygon, 4326)` + índice `GIST` (`idx_sectores_ciudad_poligono_gist`) para agrupar el mapa de calor.
-- [ ] Poblar `DB.sql` con seeders geoespaciales realistas de Santiago/Providencia (estaciones, polígono de operación, parques/paseos de velocidad reducida, sectores urbanos, trayectorias GPS y advertencias iniciales).
+- [x] **Componente Espacial 1 — Estaciones (`POINT`):** Añadir columna `ubicacion GEOMETRY(Point, 4326)` en `estaciones` (sincronizada con `longitud`/`latitud`) + índice `GIST` (`idx_estaciones_ubicacion_gist`).
+- [x] **Componente Espacial 2 — Trayectorias de Viajes (`LINESTRING`):** Añadir `trayectoria GEOMETRY(LineString, 4326)`, `ubicacion_fin GEOMETRY(Point, 4326)` y `distancia_metros DECIMAL(10,2)` en `viajes` + índices `GIST` (`idx_viajes_trayectoria_gist`, `idx_viajes_ubicacion_fin_gist`).
+- [x] **Componente Espacial 3 — Área de Operación (`POLYGON`):** Crear tabla `zonas_operacion` con `poligono GEOMETRY(Polygon, 4326)` + índice `GIST` (`idx_zonas_operacion_poligono_gist`).
+- [x] **Componente Espacial 4 — Zonas de Velocidad Reducida (`POLYGON`):** Crear tabla `zonas_velocidad_reducida` con `poligono GEOMETRY(Polygon, 4326)` + índice `GIST` (`idx_zonas_velocidad_poligono_gist`) y tabla `advertencias_usuarios`.
+- [x] **Componente Espacial 5 — Sectores de la Ciudad (`POLYGON`):** Crear tabla `sectores_ciudad` con `poligono GEOMETRY(Polygon, 4326)` + índice `GIST` (`idx_sectores_ciudad_poligono_gist`) para agrupar el mapa de calor.
+- [x] Poblar `DB.sql` con seeders geoespaciales realistas de Santiago/Providencia (estaciones, polígono de operación, parques/paseos de velocidad reducida, sectores urbanos, trayectorias GPS y advertencias iniciales).
 
 ### C. Lógica Espacial en PostgreSQL / PostGIS (Las 6 Tareas del Grupo 2)
 - [x] **Tarea PostGIS (Trigger Anclaje Virtual y Área de Operación):** Implementar `trigger_validar_fin_viaje_espacial` que impida finalizar un viaje si `ubicacion_fin` está fuera del área de operación (`ST_Contains`) o a más de 30 metros de la estación destino (`ST_DWithin` sobre `geography`).
@@ -113,8 +113,8 @@ Si al momento de seguir el manual de instalación el sistema no funciona, no com
 - [ ] **Vista Materializada (`"Corredores de Mayor Uso"`):** Crear `mv_corredores_mayor_uso` agrupando las trayectorias de viajes por `sectores_ciudad`, con índice único, función de refresco concurrente y programación automática con `pg_cron`.
 
 ### D. Capa de Servicios Backend (API REST + GeoJSON sin ORM)
-- [ ] Crear estructura/DTOs GeoJSON RFC 7946 (`Feature` y `FeatureCollection`) compatibles con Spring Boot `4.0.8` y Jackson 3 (`tools.jackson.*`).
-- [ ] Exponer endpoints GeoJSON de lectura y CRUD administrativo para estaciones (`/api/estaciones/geojson`), áreas de operación (`/api/zonas-operacion`), zonas de velocidad reducida (`/api/zonas-velocidad-reducida`) y sectores (`/api/sectores-ciudad`).
+- [x] Crear estructura/DTOs GeoJSON RFC 7946 (`Feature` y `FeatureCollection`) compatibles con Spring Boot `4.0.8` y Jackson 3 (`tools.jackson.*`).
+- [ ] Exponer endpoints GeoJSON de lectura y CRUD administrativo para estaciones (`/api/estaciones/geojson`), áreas de operación (`/api/zonas-operacion`), zonas de velocidad reducida (`/api/zonas-velocidad-reducida`) y sectores (`/api/sectores-ciudad`). *(Listos y verificados `BE-1`: estaciones, mapa/capas, zonas-operacion y zonas-velocidad-reducida; pendiente merge `BE-3` para `/api/sectores-ciudad`.)*
 - [x] Actualizar `POST /api/viajes/{id}/finalizar` para recibir trayectoria/ubicación GPS en GeoJSON, devolver distancia real y propagar rechazos `409` del trigger PostGIS; añadir `GET /api/viajes/{id}/trayectoria`.
 - [x] Exponer endpoints de advertencias de velocidad reducida (`GET /api/advertencias/mis-advertencias` para `Usuario` y `GET /api/advertencias` para `Operador`).
 - [ ] Exponer endpoints de Rebalanceo Inteligente (`GET /api/rebalanceos/sugerencia` y `POST /api/rebalanceos/inteligente`) para `Operador`.

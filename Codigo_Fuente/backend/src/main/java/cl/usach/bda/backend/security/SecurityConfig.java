@@ -44,7 +44,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/advertencias/mis-advertencias").hasRole("Usuario")
                         .requestMatchers(HttpMethod.GET, "/api/advertencias").hasRole("Operador")
                         .requestMatchers(HttpMethod.GET, "/api/estaciones/**", "/api/tarifas/**",
-                                "/api/tipos-vehiculos/**").authenticated()
+                                "/api/tipos-vehiculos/**", "/api/mapa/capas",
+                                "/api/zonas-operacion/**", "/api/zonas-velocidad-reducida/**").authenticated()
                         .requestMatchers(
                                 "/api/estaciones/**",
                                 "/api/tarifas/**",
@@ -59,7 +60,9 @@ public class SecurityConfig {
                                 "/api/ordenes-rebalanceo/**",
                                 "/api/detalles-rebalanceo/**",
                                 "/api/auditorias-vehiculos/**",
-                                "/api/reportes/**"
+                                "/api/reportes/**",
+                                "/api/zonas-operacion/**",
+                                "/api/zonas-velocidad-reducida/**"
                         ).hasRole("Operador")
                         .anyRequest().authenticated()
                 );
