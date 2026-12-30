@@ -75,12 +75,10 @@ public class RebalanceoService {
             for (Throwable cause = exception.getCause(); cause != null; cause = cause.getCause()) {
                 if (cause instanceof SQLException sql && "P0001".equals(sql.getSQLState())
                         && sql.getMessage() != null) {
-                    String mensaje = mensajePrincipal(sql.getMessage());
+                    String mensajeSql = sql.getMessage();
+                    String mensaje = primeraLineaSinPrefijoJdbc(mensajeSql);
                     if (RECHAZOS.stream().anyMatch(mensaje::startsWith) || mensaje.startsWith("Error: ")) {
-                        String limpio = mensaje.startsWith("Error: ")
-                                ? mensaje.substring("Error: ".length())
-                                : mensaje;
-                        throw new RebalanceoNegocioException(limpio, exception);
+                        throw new RebalanceoNegocioException(mensajePrincipal(mensajeSql), exception);
                     }
                 }
             }
@@ -104,6 +102,11 @@ public class RebalanceoService {
     }
 
     private static String mensajePrincipal(String mensajeSql) {
+        String mensaje = primeraLineaSinPrefijoJdbc(mensajeSql);
+        return mensaje.startsWith("Error: ") ? mensaje.substring("Error: ".length()) : mensaje;
+    }
+
+    private static String primeraLineaSinPrefijoJdbc(String mensajeSql) {
         String primera = mensajeSql.lines().findFirst().orElse("");
         return primera.startsWith("ERROR: ") ? primera.substring("ERROR: ".length()) : primera;
     }
