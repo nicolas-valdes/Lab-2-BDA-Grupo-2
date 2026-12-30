@@ -122,7 +122,7 @@ Si al momento de seguir el manual de instalación el sistema no funciona, no com
 - [ ] Proteger todas las nuevas rutas por rol (`ROLE_Usuario` / `ROLE_Operador`) en `SecurityConfig.java`.
 
 ### E. Interfaz Web Frontend (React 19 + Mapas Interactivos)
-- [ ] Integrar librería cartográfica (`leaflet`) verificando compatibilidad con `npm ci` en Docker, `npm run lint` (`oxlint`) y `npm run build`.
+- [x] Integrar librería cartográfica (`leaflet`) verificando compatibilidad con `npm ci` en Docker, `npm run lint` (`oxlint`) y `npm run build`.
 - [ ] **Vista Usuario — Mapa de Red:** Mostrar en `PanelUsuario` el mapa interactivo con estaciones GeoJSON, polígono del área de operación y zonas de velocidad reducida.
 - [ ] **Vista Usuario — Mi Viaje GPS:** Permitir en `MiViajePage` trazar/simular la trayectoria GPS y punto de cierre sobre el mapa (permitiendo probar anclaje válido `≤ 30m`, rechazo `> 30m` y rechazo fuera del área de operación) y visualizar la distancia real recorrida al finalizar.
 - [ ] **Vista Usuario — Historial y Advertencias:** Mostrar `distanciaMetros` y visor de ruta en `HistorialPage`, más vista/sección de advertencias registradas por zonas de velocidad reducida.

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Alert, Box, Button, LinearProgress, Paper,
   Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, Typography,
+  TableHead, TablePagination, TableRow, Typography,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import billeteraService from '../../services/billeteraService';
@@ -20,9 +20,31 @@ export default function BilleteraPage() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+  const [pagina, setPagina] = useState(0);
+  const [filasPorPagina, setFilasPorPagina] = useState(10);
 
   const deuda = Math.max(0, -Number(billetera?.saldo ?? 0));
   const movimientos = billetera?.movimientos ?? [];
+
+  const totalPaginas = Math.max(
+    1,
+    Math.ceil(movimientos.length / filasPorPagina),
+  );
+  const paginaActual = Math.min(pagina, totalPaginas - 1);
+  const movimientosPaginados = movimientos.slice(
+    paginaActual * filasPorPagina,
+    (paginaActual + 1) * filasPorPagina,
+  );
+
+  const cambiarPagina = (evento, nuevaPagina) => {
+    setPagina(nuevaPagina);
+  };
+
+  const cambiarFilasPorPagina = (evento) => {
+    const valor = Number.parseInt(evento.target.value, 10);
+    setFilasPorPagina(Number.isNaN(valor) ? 10 : valor);
+    setPagina(0);
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -136,28 +158,52 @@ export default function BilleteraPage() {
           {movimientos.length === 0 ? (
             <Alert severity="info">Todavía no tienes movimientos registrados.</Alert>
           ) : (
-            <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 3 }}>
-              <Table aria-label="Movimientos de mi billetera" sx={{ minWidth: 600 }}>
-                <TableHead sx={{ bgcolor: '#eaf5ef' }}>
-                  <TableRow>
-                    <TableCell>Fecha</TableCell>
-                    <TableCell>Tipo</TableCell>
-                    <TableCell align="right">Monto</TableCell>
-                    <TableCell align="right">Viaje</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {movimientos.map((movimiento) => (
-                    <TableRow key={movimiento.idMovimiento} hover>
-                      <TableCell>{formatearFechaHora(movimiento.fechaMovimiento)}</TableCell>
-                      <TableCell>{movimiento.tipoMovimiento?.replaceAll('_', ' ')}</TableCell>
-                      <TableCell align="right">{moneda.format(movimiento.monto)}</TableCell>
-                      <TableCell align="right">{movimiento.idViaje ?? '—'}</TableCell>
+            <>
+              <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 3 }}>
+                <Table aria-label="Movimientos de mi billetera" sx={{ minWidth: 600 }}>
+                  <TableHead sx={{ bgcolor: '#eaf5ef' }}>
+                    <TableRow>
+                      <TableCell>Fecha</TableCell>
+                      <TableCell>Tipo</TableCell>
+                      <TableCell align="right">Monto</TableCell>
+                      <TableCell align="right">Viaje</TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                  </TableHead>
+                  <TableBody>
+                    {movimientosPaginados.map((movimiento) => (
+                      <TableRow key={movimiento.idMovimiento} hover>
+                        <TableCell>{formatearFechaHora(movimiento.fechaMovimiento)}</TableCell>
+                        <TableCell>{movimiento.tipoMovimiento?.replaceAll('_', ' ')}</TableCell>
+                        <TableCell align="right">{moneda.format(movimiento.monto)}</TableCell>
+                        <TableCell align="right">{movimiento.idViaje ?? '—'}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+
+              <TablePagination
+                component="div"
+                count={movimientos.length}
+                page={paginaActual}
+                onPageChange={cambiarPagina}
+                rowsPerPage={filasPorPagina}
+                onRowsPerPageChange={cambiarFilasPorPagina}
+                rowsPerPageOptions={[5, 10, 25]}
+                labelRowsPerPage="Filas por página:"
+                labelDisplayedRows={({ from, to, count }) =>
+                  `${from}–${to} de ${count !== -1 ? count : `más de ${to}`}`
+                }
+                getItemAriaLabel={(tipo) => {
+                  if (tipo === 'first') return 'Primera página';
+                  if (tipo === 'last') return 'Última página';
+                  if (tipo === 'next') return 'Página siguiente';
+                  if (tipo === 'previous') return 'Página anterior';
+                  return tipo;
+                }}
+                sx={{ mt: 1 }}
+              />
+            </>
           )}
         </>
       )}

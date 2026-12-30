@@ -9,6 +9,7 @@ import PeopleIcon from '@mui/icons-material/People';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import CategoryIcon from '@mui/icons-material/Category';
 import BadgeIcon from '@mui/icons-material/Badge';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 
 export const DRAWER_WIDTH = 240;
 
@@ -30,7 +31,6 @@ export const MENU_BY_ROLE = {
       label: 'Tipos de vehículo',
       path: '/operador/tipos-vehiculos',
       icon: CategoryIcon,
-      
     },
     {
       label: 'Roles',
@@ -45,6 +45,7 @@ export const MENU_BY_ROLE = {
     { label: 'Billetera', path: '/usuario/billetera', icon: AccountBalanceWalletIcon },
     { label: 'Tarifas', path: '/usuario/tarifas', icon: PriceChangeIcon },
     { label: 'Historial', path: '/usuario/historial', icon: HistoryIcon },
+    { label: 'Advertencias', path: '/usuario/advertencias', icon: WarningAmberIcon },
     { label: 'Resumen mensual', path: '/usuario/resumen-mensual', icon: DashboardIcon },
   ],
 };
