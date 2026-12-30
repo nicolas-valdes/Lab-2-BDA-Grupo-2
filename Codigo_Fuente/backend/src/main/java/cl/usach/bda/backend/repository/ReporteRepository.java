@@ -47,7 +47,7 @@ public class ReporteRepository {
                     'features', COALESCE(jsonb_agg(jsonb_build_object(
                         'type', 'Feature',
                         'id', c.id_sector,
-                        'geometry', ST_AsGeoJSON(ST_ForcePolygonCCW(c.poligono), 9, 0)::jsonb,
+                        'geometry', ST_AsGeoJSON(ST_ForcePolygonCCW(c.poligono), 17, 0)::jsonb,
                         'properties', jsonb_build_object(
                             'idSector', c.id_sector,
                             'nombreSector', c.nombre_sector,
