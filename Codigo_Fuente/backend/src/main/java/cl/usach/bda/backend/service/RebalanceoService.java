@@ -90,8 +90,8 @@ public class RebalanceoService {
     public RebalanceoInteligenteResponseDTO rebalancearInteligente(
             RebalanceoInteligenteRequestDTO solicitud, Long idOperador) {
         try {
-            repository.ejecutarRebalanceoInteligente(solicitud, idOperador);
-            return repository.obtenerOrdenInteligenteCreada(solicitud, idOperador);
+            long idOrden = repository.ejecutarRebalanceoInteligente(solicitud, idOperador);
+            return repository.obtenerOrdenInteligenteCreada(idOrden, solicitud, idOperador);
         } catch (DataAccessException ex) {
             if (ex.getMostSpecificCause() instanceof SQLException sql
                     && "P0001".equals(sql.getSQLState()) && sql.getMessage() != null) {

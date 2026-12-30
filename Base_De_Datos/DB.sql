@@ -685,7 +685,7 @@ BEGIN
           AND v.estado_vehiculo = 'Disponible'
           AND v.id_estacion <> p_id_estacion_destino
         GROUP BY v.id_estacion
-        -- Criterio provisional: conservar al menos un vehículo disponible del mismo tipo.
+        -- El origen debe conservar al menos un vehículo disponible del mismo tipo.
         HAVING COUNT(*) > p_cantidad_vehiculos
     )
     SELECT e.id_estacion,
@@ -700,11 +700,14 @@ BEGIN
 END;
 $$;
 
+DROP PROCEDURE IF EXISTS rebalancear_flota_inteligente(BIGINT, BIGINT, INT, BIGINT);
+
 CREATE OR REPLACE PROCEDURE rebalancear_flota_inteligente(
     p_id_estacion_destino BIGINT,
     p_id_operador BIGINT,
     p_cantidad_vehiculos INT,
-    p_id_tipo_vehiculo BIGINT
+    p_id_tipo_vehiculo BIGINT,
+    INOUT p_id_orden BIGINT DEFAULT NULL
 )
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -715,10 +718,9 @@ DECLARE
     v_ocupacion_destino BIGINT;
     v_vehiculos BIGINT[];
     v_distancia_metros NUMERIC;
-    v_id_orden BIGINT;
 BEGIN
-    IF current_setting('transaction_isolation') = 'repeatable read' THEN
-        RAISE EXCEPTION 'Error: El rebalanceo inteligente no admite REPEATABLE READ; utilice READ COMMITTED.';
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'Error: El rebalanceo inteligente requiere el aislamiento READ COMMITTED.';
     END IF;
 
     SELECT s.id_estacion_origen INTO v_id_estacion_origen
@@ -732,7 +734,7 @@ BEGIN
     FROM estaciones
     WHERE id_estacion IN (v_id_estacion_origen, p_id_estacion_destino)
     ORDER BY id_estacion
-    FOR UPDATE;
+    FOR NO KEY UPDATE;
 
     SELECT ubicacion INTO v_ubicacion_origen
     FROM estaciones
@@ -803,10 +805,10 @@ BEGIN
         v_id_estacion_origen, p_id_estacion_destino, p_id_operador, p_cantidad_vehiculos,
         'Completada', v_distancia_metros, TRUE
     )
-    RETURNING id_orden INTO v_id_orden;
+    RETURNING id_orden INTO p_id_orden;
 
     INSERT INTO detalles_rebalanceo (id_orden, id_vehiculo)
-    SELECT v_id_orden, unnest(v_vehiculos);
+    SELECT p_id_orden, unnest(v_vehiculos);
 END;
 $$;
 

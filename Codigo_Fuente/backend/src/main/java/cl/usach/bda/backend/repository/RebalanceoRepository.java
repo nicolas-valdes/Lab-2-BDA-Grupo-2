@@ -4,6 +4,7 @@ import cl.usach.bda.backend.dto.RebalanceoInteligenteRequestDTO;
 import cl.usach.bda.backend.dto.RebalanceoInteligenteResponseDTO;
 import cl.usach.bda.backend.dto.RebalanceoRequestDTO;
 import cl.usach.bda.backend.dto.SugerenciaRebalanceoDTO;
+import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementCallback;
 import org.springframework.jdbc.core.RowMapper;
@@ -102,27 +103,27 @@ public class RebalanceoRepository {
                 });
     }
 
-    public void ejecutarRebalanceoInteligente(RebalanceoInteligenteRequestDTO solicitud, Long idOperador) {
-        jdbcTemplate.execute("CALL rebalancear_flota_inteligente(?, ?, ?, ?)",
-                (PreparedStatementCallback<Void>) statement -> {
-                    statement.setLong(1, solicitud.idEstacionDestino());
-                    statement.setLong(2, idOperador);
-                    statement.setInt(3, solicitud.cantidadVehiculos());
-                    statement.setLong(4, solicitud.idTipoVehiculo());
-                    statement.execute();
-                    return null;
-                });
+    public long ejecutarRebalanceoInteligente(RebalanceoInteligenteRequestDTO solicitud, Long idOperador) {
+        String sql = """
+                CALL rebalancear_flota_inteligente(?, ?, ?, ?, CAST(NULL AS BIGINT))
+                """;
+        Long idOrden = jdbcTemplate.queryForObject(sql, (rs, rowNum) -> rs.getObject("p_id_orden", Long.class),
+                solicitud.idEstacionDestino(), idOperador, solicitud.cantidadVehiculos(), solicitud.idTipoVehiculo());
+        if (idOrden == null) {
+            throw new DataRetrievalFailureException("El rebalanceo inteligente no devolvió el ID de la orden.");
+        }
+        return idOrden;
     }
 
     // Se ejecuta justo después del CALL en la misma transacción JDBC.
     public RebalanceoInteligenteResponseDTO obtenerOrdenInteligenteCreada(
-            RebalanceoInteligenteRequestDTO solicitud, Long idOperador) {
+            long idOrden, RebalanceoInteligenteRequestDTO solicitud, Long idOperador) {
         String sql = """
                 SELECT o.id_orden, o.id_estacion_origen, e.nombre_estacion, o.id_estacion_destino,
                        o.cantidad_vehiculos, o.distancia_traslado_metros, o.es_inteligente
                 FROM ordenes_rebalanceo o
                 JOIN estaciones e ON e.id_estacion = o.id_estacion_origen
-                WHERE o.id_orden = currval(pg_get_serial_sequence('ordenes_rebalanceo', 'id_orden'))
+                WHERE o.id_orden = ?
                   AND o.id_operador = ?
                   AND o.id_estacion_destino = ?
                   AND o.cantidad_vehiculos = ?
@@ -136,6 +137,6 @@ public class RebalanceoRepository {
                 rs.getInt("cantidad_vehiculos"),
                 rs.getBigDecimal("distancia_traslado_metros"),
                 rs.getBoolean("es_inteligente")
-        ), idOperador, solicitud.idEstacionDestino(), solicitud.cantidadVehiculos());
+        ), idOrden, idOperador, solicitud.idEstacionDestino(), solicitud.cantidadVehiculos());
     }
 }
