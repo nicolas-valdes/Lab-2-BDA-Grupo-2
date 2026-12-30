@@ -2,6 +2,7 @@ package cl.usach.bda.backend.service;
 
 import cl.usach.bda.backend.dto.DisponibilidadEstacionDTO;
 import cl.usach.bda.backend.dto.EstacionDetalleDTO;
+import cl.usach.bda.backend.dto.GeoJsonFeatureCollectionDTO;
 import cl.usach.bda.backend.dto.VehiculoDisponibleDTO;
 import cl.usach.bda.backend.entities.EstacionEntity;
 import cl.usach.bda.backend.repository.EstacionRepository;
@@ -58,5 +59,10 @@ public class EstacionService {
     public List<VehiculoDisponibleDTO> listarVehiculosDisponibles(Long idEstacion) {
         obtenerEstacionPorId(idEstacion);
         return estacionRepository.listarVehiculosDisponibles(idEstacion);
-    }    
+    }
+
+    public GeoJsonFeatureCollectionDTO obtenerEstacionesGeoJson() {          
+        return estacionRepository.obtenerEstacionesGeoJson();
+    }
+
 }

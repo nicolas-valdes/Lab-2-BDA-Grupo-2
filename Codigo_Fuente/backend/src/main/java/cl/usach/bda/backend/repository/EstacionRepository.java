@@ -2,22 +2,29 @@ package cl.usach.bda.backend.repository;
 
 import cl.usach.bda.backend.dto.DisponibilidadEstacionDTO;
 import cl.usach.bda.backend.dto.EstacionDetalleDTO;
+import cl.usach.bda.backend.dto.GeoJsonFeatureCollectionDTO;
+import cl.usach.bda.backend.dto.GeoJsonFeatureDTO;
 import cl.usach.bda.backend.dto.VehiculoDisponibleDTO;
 import cl.usach.bda.backend.entities.EstacionEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.ObjectMapper;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Repository
 public class EstacionRepository {
 
     private final JdbcTemplate jdbcTemplate;
+    private final ObjectMapper objectMapper;
 
-    public EstacionRepository(JdbcTemplate jdbcTemplate) {
+    public EstacionRepository(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
         this.jdbcTemplate = jdbcTemplate;
+        this.objectMapper = objectMapper;
     }
 
     private static final RowMapper<EstacionEntity> ESTACION_ROW_MAPPER = (rs, rowNum) ->
@@ -196,5 +203,57 @@ public class EstacionRepository {
                 rs.getString("nombre_tipo_vehiculo"),
                 rs.getObject("nivel_bateria", Integer.class)
         ), idEstacion);
-    }    
+    }
+
+    public GeoJsonFeatureCollectionDTO obtenerEstacionesGeoJson() {
+        String sql = """
+                SELECT
+                    e.id_estacion,
+                    e.nombre_estacion,
+                    e.direccion,
+                    e.capacidad,
+                    e.estacion_activa,
+                    ST_AsGeoJSON(e.ubicacion) AS ubicacion_geojson,
+                    COUNT(v.id_vehiculo) AS ocupacion,
+                    COUNT(v.id_vehiculo) FILTER (
+                        WHERE v.estado_vehiculo = 'Disponible'
+                          AND tv.nombre_tipo_vehiculo = 'Bicicleta'
+                    ) AS bicicletas_disponibles,
+                    COUNT(v.id_vehiculo) FILTER (
+                        WHERE v.estado_vehiculo = 'Disponible'
+                          AND tv.nombre_tipo_vehiculo = 'Scooter'
+                    ) AS scooters_disponibles,
+                    ROUND(
+                        AVG(v.nivel_bateria) FILTER (
+                            WHERE v.estado_vehiculo = 'Disponible'
+                              AND tv.nombre_tipo_vehiculo = 'Scooter'
+                        ), 2
+                    ) AS bateria_promedio
+                FROM estaciones e
+                LEFT JOIN vehiculos v ON v.id_estacion = e.id_estacion
+                LEFT JOIN tipos_vehiculos tv ON tv.id_tipo_vehiculo = v.id_tipo_vehiculo
+                WHERE e.estacion_activa = TRUE
+                GROUP BY e.id_estacion
+                ORDER BY e.id_estacion
+                """;
+        List<GeoJsonFeatureDTO> features = jdbcTemplate.query(sql, (rs, rowNum) -> {
+            Long idEstacion = rs.getLong("id_estacion");
+            Map<String, Object> properties = new LinkedHashMap<>();
+            properties.put("idEstacion", idEstacion);
+            properties.put("nombreEstacion", rs.getString("nombre_estacion"));
+            properties.put("direccion", rs.getString("direccion"));
+            properties.put("capacidad", rs.getObject("capacidad", Integer.class));
+            properties.put("estacionActiva", rs.getObject("estacion_activa", Boolean.class));
+            properties.put("ocupacion", rs.getLong("ocupacion"));
+            properties.put("bicicletasDisponibles", rs.getLong("bicicletas_disponibles"));
+            properties.put("scootersDisponibles", rs.getLong("scooters_disponibles"));
+            properties.put("bateriaPromedio", rs.getBigDecimal("bateria_promedio"));
+            return GeoJsonFeatureDTO.of(
+                    idEstacion,
+                    objectMapper.readTree(rs.getString("ubicacion_geojson")),
+                    properties
+            );
+        });
+        return GeoJsonFeatureCollectionDTO.of(features);
+    }
 }

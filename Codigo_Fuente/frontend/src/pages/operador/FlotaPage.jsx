@@ -18,6 +18,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TablePagination,
   TextField,
   Tooltip,
   Typography,
@@ -26,6 +27,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import EditIcon from '@mui/icons-material/Edit';
 import AddIcon from '@mui/icons-material/Add';
+import DeleteIcon from '@mui/icons-material/Delete';
 import vehiculoService from '../../services/vehiculoService';
 import tipoVehiculoService from '../../services/tipoVehiculoService';
 import estacionService from '../../services/estacionService';
@@ -107,6 +109,33 @@ function Bateria({ valor }) {
   );
 }
 
+const REFERENCIAS_VEHICULO = [
+  { clave: 'viajes', etiqueta: 'viajes registrados' },
+  { clave: 'detalles_rebalanceo', etiqueta: 'órdenes de rebalanceo' },
+  { clave: 'auditorias_vehiculos', etiqueta: 'auditorías de estado' },
+];
+
+function obtenerErrorEliminacionVehiculo(err, vehiculo) {
+  const mensaje = getErrorMessage(err);
+  const esConflictoFk =
+    err?.response?.status === 409 || /foreign key constraint/i.test(mensaje);
+
+  if (!esConflictoFk) {
+    return mensaje;
+  }
+
+  const referencia = REFERENCIAS_VEHICULO.find(({ clave }) =>
+    mensaje.includes(clave),
+  );
+  const motivo = referencia
+    ? `tiene ${referencia.etiqueta} en la base de datos`
+    : 'tiene historial asociado en la base de datos';
+  const accion = vehiculo.estado === 'Dado de baja' ?
+    'El vehículo ya se encuentra "Dado de baja", para conservar su historial.' : 'Para retirarlo sin perder el historial, cambia su estado a "Dado de baja".';
+  return `No se puede eliminar ${vehiculo.codigo}: ${motivo}. ${accion}`;
+}
+
+
 export default function FlotaPage() {
   const [vehiculos, setVehiculos] = useState([]);
   const [cargando, setCargando] = useState(true);
@@ -117,12 +146,17 @@ export default function FlotaPage() {
   const [filtroEstado, setFiltroEstado] = useState('');
   const [filtroTipo, setFiltroTipo] = useState('');
   const [filtroEstacion, setFiltroEstacion] = useState('');
+  const [pagina, setPagina] = useState(0);
+  const [filasPorPagina, setFilasPorPagina] = useState(10);
 
   const [vehiculoDialogo, setVehiculoDialogo] = useState(null);
   const [nuevoEstado, setNuevoEstado] = useState('En mantención');
   const [motivo, setMotivo] = useState('');
   const [guardando, setGuardando] = useState(false);
 
+  const [vehiculoAEditar, setVehiculoAEditar] = useState(null);
+  const [vehiculoAEliminar, setVehiculoAEliminar] = useState(null);
+  const [eliminado, setEliminado] = useState(false);
   const [formAbierto, setFormAbierto] = useState(false);
   const [tiposCatalogo, setTiposCatalogo] = useState([]);
   const [estacionesCatalogo, setEstacionesCatalogo] = useState([]);
@@ -212,6 +246,17 @@ export default function FlotaPage() {
     });
   }, [vehiculos, busqueda, filtroEstado, filtroTipo, filtroEstacion]);
 
+  const vehiculosPaginados = useMemo(() => 
+    filtrados.slice(pagina * filasPorPagina, pagina * filasPorPagina + filasPorPagina),
+    [filtrados, pagina, filasPorPagina]
+  );
+
+  useEffect(() => {
+    if (pagina > 0 && pagina * filasPorPagina >= filtrados.length) {
+      setPagina(0);
+    }
+  }, [filtrados.length, pagina, filasPorPagina]);
+
   const resumen = useMemo(
     () => ({
       total: vehiculos.length,
@@ -238,6 +283,7 @@ export default function FlotaPage() {
     setFiltroEstado('');
     setFiltroTipo('');
     setFiltroEstacion('');
+    setPagina(0);
   };
 
   const abrirDialogo = (vehiculo) => {
@@ -290,23 +336,53 @@ export default function FlotaPage() {
       setGuardando(false);
     }
   };
-
   const abrirCrearVehiculo = () => {
     setError('');
     setExito('');
+    setVehiculoAEditar(null);
+    setFormAbierto(true);
+  };
+
+  const abrirEditarVehiculo = (vehiculo) => {
+    setError('');
+    setExito('');
+    setVehiculoAEditar(vehiculo);
     setFormAbierto(true);
   };
 
   const cerrarFormulario = () => {
     setFormAbierto(false);
+    setVehiculoAEditar(null);
   };
 
   const vehiculoGuardado = async () => {
     setFormAbierto(false);
+    setVehiculoAEditar(null);
     setExito('Vehículo guardado correctamente.');
     await cargar();
   };
 
+
+  const eliminarVehiculo = async() => {
+    if(!vehiculoAEliminar) return;
+
+    setEliminado(true);
+    setError('');
+    setExito('');
+
+    try {
+      await vehiculoService.remove(vehiculoAEliminar.id);
+      setExito(`Vehículo ${vehiculoAEliminar.codigo} eliminado correctamente.`);
+      setVehiculoAEliminar(null);
+      await cargar();
+    } catch (err) {
+      setError(obtenerErrorEliminacionVehiculo(err, vehiculoAEliminar));
+      setVehiculoAEliminar(null);
+    } finally {
+      setEliminado(false);
+    }
+  };
+  
   const tarjetas = [
     { label: 'Total', valor: resumen.total },
     { label: 'Disponibles', valor: resumen.disponibles },
@@ -336,6 +412,7 @@ export default function FlotaPage() {
           onClick={abrirCrearVehiculo}
         >
           Nuevo vehículo
+
         </Button>
       </Box>
 
@@ -404,7 +481,7 @@ export default function FlotaPage() {
             label="Buscar"
             placeholder="Código o estación"
             value={busqueda}
-            onChange={(event) => setBusqueda(event.target.value)}
+            onChange={(event) => {setBusqueda(event.target.value); setPagina(0);}}
             sx={{ minWidth: 240, flexGrow: 1 }}
             slotProps={{
               input: {
@@ -422,7 +499,7 @@ export default function FlotaPage() {
             size="small"
             label="Estado"
             value={filtroEstado}
-            onChange={(event) => setFiltroEstado(event.target.value)}
+            onChange={(event) => {setFiltroEstado(event.target.value); setPagina(0);}}
             sx={{ minWidth: 170 }}
           >
             <MenuItem value="">Todos</MenuItem>
@@ -438,7 +515,7 @@ export default function FlotaPage() {
             size="small"
             label="Tipo"
             value={filtroTipo}
-            onChange={(event) => setFiltroTipo(event.target.value)}
+            onChange={(event) => {setFiltroTipo(event.target.value); setPagina(0);}}
             sx={{ minWidth: 150 }}
           >
             <MenuItem value="">Todos</MenuItem>
@@ -454,7 +531,7 @@ export default function FlotaPage() {
             size="small"
             label="Estación"
             value={filtroEstacion}
-            onChange={(event) => setFiltroEstacion(event.target.value)}
+            onChange={(event) => {setFiltroEstacion(event.target.value); setPagina(0);}}
             sx={{ minWidth: 200 }}
           >
             <MenuItem value="">Todas</MenuItem>
@@ -483,12 +560,13 @@ export default function FlotaPage() {
           <CircularProgress />
         </Box>
       ) : (
-        <TableContainer component={Paper} variant="outlined">
-          <Table sx={{ minWidth: 800 }}>
-            <TableHead>
-              <TableRow>
-                <TableCell>Código</TableCell>
-                <TableCell>Tipo</TableCell>
+        <Paper variant="outlined">
+          <TableContainer>
+            <Table sx={{ minWidth: 800 }}>
+              <TableHead>
+                <TableRow>
+                  <TableCell>Código</TableCell>
+                  <TableCell>Tipo</TableCell>
                 <TableCell>Estación</TableCell>
                 <TableCell>Batería</TableCell>
                 <TableCell>Estado</TableCell>
@@ -497,7 +575,7 @@ export default function FlotaPage() {
             </TableHead>
 
             <TableBody>
-              {filtrados.map((vehiculo) => (
+              {vehiculosPaginados.map((vehiculo) => (
                 <TableRow key={vehiculo.id} hover>
                   <TableCell>
                     <Typography variant="body2" sx={{ fontWeight: 700 }}>
@@ -525,21 +603,44 @@ export default function FlotaPage() {
                         flexWrap: 'wrap',
                       }}
                     >
+                      <Button
+                        size = "small"
+                        startIcon = {<EditIcon />}
+                        onClick = {() => abrirEditarVehiculo(vehiculo)}
+                      >
+                        Editar
+                      </Button>
+
                       <Tooltip
                         title={
                           vehiculo.estado === 'En uso'
-                            ? 'Vehículo en viaje.'
+                            ? 'Vehiculo en viaje.'
                             : ''
                         }
                       >
                         <span>
                           <Button
                             size="small"
-                            startIcon={<EditIcon />}
-                            disabled={vehiculo.estado === 'En uso'}
+                            disabled = {vehiculo.estado === 'En uso'}
                             onClick={() => abrirDialogo(vehiculo)}
                           >
                             Cambiar estado
+                          </Button>
+                        </span>
+                      </Tooltip>
+                        
+                      <Tooltip
+                        title={vehiculo.estado === 'En uso' ? 'Vehiculo en viaje.' : ''}
+                      >
+                        <span>
+                          <Button
+                            size="small" 
+                            color="error"
+                            startIcon={<DeleteIcon />}
+                            disabled={vehiculo.estado === 'En uso'}
+                            onClick={() => {setError(''); setExito(''); setVehiculoAEliminar(vehiculo);}}
+                          >
+                            Eliminar
                           </Button>
                         </span>
                       </Tooltip>
@@ -562,6 +663,23 @@ export default function FlotaPage() {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePagination
+          component="div"
+          count={filtrados.length}
+          page={pagina}
+          onPageChange={(_, newPage) => setPagina(newPage)}
+          rowsPerPage={filasPorPagina}
+          onRowsPerPageChange={(event) => {
+            setFilasPorPagina(parseInt(event.target.value, 10));
+            setPagina(0);
+          }}
+          rowsPerPageOptions={[5, 10, 25, 50]}
+          labelRowsPerPage="Filas por página"
+          labelDisplayedRows={({ from, to, count }) =>
+            `${from}-${to} de ${count !== -1 ? count : `más de ${to}`}`
+          }
+        />
+      </Paper>
       )}
 
       <Dialog
@@ -619,9 +737,34 @@ export default function FlotaPage() {
         </DialogActions>
       </Dialog>
 
+      <Dialog
+        open= {Boolean(vehiculoAEliminar)}
+        onClose={eliminado ? undefined : () => setVehiculoAEliminar(null)}
+      >
+        <DialogTitle>Eliminar vehículo</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary">
+            ¿Está seguro de que desea eliminar el vehículo <strong>{vehiculoAEliminar?.codigo}</strong>?
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setVehiculoAEliminar(null)} disabled={eliminado}>
+            Cancelar
+          </Button>
+          <Button
+            color="error"
+            variant="contained"
+            onClick={eliminarVehiculo}
+            disabled={eliminado}
+          >
+            {eliminado ? 'Eliminando…' : 'Eliminar'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       <VehiculoFormDialog
         abierto={formAbierto}
-        vehiculo={null}
+        vehiculo={vehiculoAEditar}
         tipos={tiposCatalogo}
         estaciones={estacionesCatalogo}
         onCerrar={cerrarFormulario}

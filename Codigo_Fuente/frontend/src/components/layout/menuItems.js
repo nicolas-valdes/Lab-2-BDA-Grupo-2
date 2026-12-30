@@ -7,6 +7,8 @@ import InsightsIcon from '@mui/icons-material/Insights';
 import PriceChangeIcon from '@mui/icons-material/PriceChange';
 import PeopleIcon from '@mui/icons-material/People';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
+import CategoryIcon from '@mui/icons-material/Category';
+import BadgeIcon from '@mui/icons-material/Badge';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 
 export const DRAWER_WIDTH = 240;
@@ -24,6 +26,16 @@ export const MENU_BY_ROLE = {
       label: 'Billeteras',
       path: '/operador/billeteras',
       icon: AccountBalanceWalletIcon,
+    },
+    {
+      label: 'Tipos de vehículo',
+      path: '/operador/tipos-vehiculos',
+      icon: CategoryIcon,
+    },
+    {
+      label: 'Roles',
+      path: '/operador/roles',
+      icon: BadgeIcon,
     },
   ],
 
