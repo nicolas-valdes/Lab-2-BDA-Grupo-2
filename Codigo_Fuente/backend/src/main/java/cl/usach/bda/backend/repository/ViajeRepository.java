@@ -97,7 +97,7 @@ public class ViajeRepository {
     }
 
     public boolean bloquearEstacion(Long idEstacion) {
-        return !jdbcTemplate.query("SELECT id_estacion FROM estaciones WHERE id_estacion = ? FOR UPDATE",
+        return !jdbcTemplate.query("SELECT id_estacion FROM estaciones WHERE id_estacion = ? FOR NO KEY UPDATE",
                 (rs, row) -> rs.getLong("id_estacion"), idEstacion).isEmpty();
     }
 

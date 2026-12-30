@@ -805,11 +805,16 @@ DECLARE
     var_ubicacion_fin GEOMETRY;
     var_distancia_metros DECIMAL(10,2);
 BEGIN
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'Error: finalizar_viaje solo admite el nivel de aislamiento READ COMMITTED.';
+    END IF;
+
     -- Estación de destino (se bloquea primero, igual que el backend, para evitar interbloqueos).
+    -- FOR NO KEY UPDATE es compatible con el FOR KEY SHARE que toma la FK al iniciar un viaje.
     SELECT capacidad INTO var_capacidad_destino
     FROM estaciones
     WHERE id_estacion = p_id_estacion_destino AND estacion_activa = TRUE
-    FOR UPDATE;
+    FOR NO KEY UPDATE;
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Error: La estación de destino % no existe o está inactiva.', p_id_estacion_destino;
@@ -846,6 +851,9 @@ BEGIN
 
         IF var_trayectoria IS NULL OR ST_GeometryType(var_trayectoria) <> 'ST_LineString' THEN
             RAISE EXCEPTION 'Error: La trayectoria debe ser un GeoJSON de tipo LineString.';
+        END IF;
+        IF ST_NDims(var_trayectoria) <> 2 THEN
+            RAISE EXCEPTION 'Error: La trayectoria debe ser una línea 2D (longitud, latitud).';
         END IF;
         IF ST_NPoints(var_trayectoria) < 2 OR NOT ST_IsValid(var_trayectoria) THEN
             RAISE EXCEPTION 'Error: La trayectoria debe ser una línea válida con al menos 2 puntos distintos.';
