@@ -25,4 +25,5 @@ public class ViajeEntity {
     private Integer minutosViaje;
     private BigDecimal costo;
     private String estadoViaje;
+    private BigDecimal distanciaMetros;
 }
