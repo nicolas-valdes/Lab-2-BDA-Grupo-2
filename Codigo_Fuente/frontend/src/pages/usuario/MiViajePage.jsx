@@ -1,14 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Box,
   Button,
   Chip,
+  FormControlLabel,
   LinearProgress,
   MenuItem,
   Paper,
   Stack,
+  Switch,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -22,10 +26,19 @@ import {
   construirLineStringGeoJson,
   formatearDistancia,
 } from '../../utils/geo';
+import {
+  calcularRutaPorCalles,
+  distanciaMetros,
+  generarRutaCruceZonaPorCalles,
+  generarRutaRechazoDistancia,
+  generarRutaRechazoFueraArea,
+  generarRutaValidaPorCalles,
+  limpiarPuntosRuta,
+  normalizarLatLng,
+} from '../../utils/ruteo';
 import { formatoCLP, formatearFechaHora } from '../../utils/formato';
 
 const BATERIA_MINIMA = 20;
-const METROS_POR_GRADO_LATITUD = 111320;
 const CAPAS_VACIAS = {
   estaciones: null,
   areasOperacion: null,
@@ -33,8 +46,10 @@ const CAPAS_VACIAS = {
 };
 
 function bateriaInsuficiente(vehiculo) {
-  return typeof vehiculo.nivelBateria === 'number'
-    && vehiculo.nivelBateria < BATERIA_MINIMA;
+  return (
+    typeof vehiculo.nivelBateria === 'number' &&
+    vehiculo.nivelBateria < BATERIA_MINIMA
+  );
 }
 
 function descripcionVehiculo(vehiculo) {
@@ -46,147 +61,7 @@ function descripcionVehiculo(vehiculo) {
 
 function obtenerCoordenadasEstacion(estacion) {
   if (!estacion) return null;
-
-  const latitud = Number(estacion.latitud);
-  const longitud = Number(estacion.longitud);
-
-  if (!Number.isFinite(latitud) || !Number.isFinite(longitud)) {
-    return null;
-  }
-
-  return [latitud, longitud];
-}
-
-function interpolarRuta(inicio, fin, cantidad) {
-  const totalPasos = Math.max(2, cantidad);
-  const puntos = [];
-
-  for (let indice = 0; indice < totalPasos; indice += 1) {
-    const fraccion = indice / (totalPasos - 1);
-    puntos.push([
-      inicio[0] + (fin[0] - inicio[0]) * fraccion,
-      inicio[1] + (fin[1] - inicio[1]) * fraccion,
-    ]);
-  }
-
-  return puntos;
-}
-
-function limpiarPuntosRuta(puntos) {
-  return puntos
-    .filter((punto, indice) => {
-      if (!Array.isArray(punto) || punto.length < 2) return false;
-
-      const latitud = Number(punto[0]);
-      const longitud = Number(punto[1]);
-
-      if (!Number.isFinite(latitud) || !Number.isFinite(longitud)) {
-        return false;
-      }
-
-      if (indice === 0) return true;
-
-      const anterior = puntos[indice - 1];
-      return (
-        Math.abs(latitud - Number(anterior[0])) > 1e-9 ||
-        Math.abs(longitud - Number(anterior[1])) > 1e-9
-      );
-    })
-    .map((punto) => [Number(punto[0]), Number(punto[1])]);
-}
-
-function calcularPuntoCercaDestino(origen, destino, metros = 12) {
-  const [latOrigen, lngOrigen] = origen;
-  const [latDestino, lngDestino] = destino;
-  const metrosPorGradoLongitud =
-    METROS_POR_GRADO_LATITUD * Math.cos((latDestino * Math.PI) / 180) ||
-    METROS_POR_GRADO_LATITUD;
-  const deltaLatMetros = (latDestino - latOrigen) * METROS_POR_GRADO_LATITUD;
-  const deltaLngMetros = (lngDestino - lngOrigen) * metrosPorGradoLongitud;
-  const distancia = Math.hypot(deltaLatMetros, deltaLngMetros);
-
-  if (distancia <= metros * 1.5) {
-    // Si el origen está muy cerca del destino, terminamos en un punto a ~11 m
-    // al noreste del destino, siempre dentro del radio de 30 m.
-    return [
-      latDestino + 8 / METROS_POR_GRADO_LATITUD,
-      lngDestino + 8 / metrosPorGradoLongitud,
-    ];
-  }
-
-  const fraccion = (distancia - metros) / distancia;
-  return [
-    latOrigen + (latDestino - latOrigen) * fraccion,
-    lngOrigen + (lngDestino - lngOrigen) * fraccion,
-  ];
-}
-
-function generarRutaLlegadaValida(origen, destino) {
-  const puntoFinal = calcularPuntoCercaDestino(origen, destino);
-  return limpiarPuntosRuta(interpolarRuta(origen, puntoFinal, 6));
-}
-
-function obtenerCentroideZona(zonasGeoJson) {
-  const features = Array.isArray(zonasGeoJson?.features)
-    ? zonasGeoJson.features
-    : [];
-
-  for (const feature of features) {
-    if (feature?.properties?.activa === false) continue;
-
-    const geometria = feature?.geometry;
-    let anillo = null;
-
-    if (geometria?.type === 'Polygon') {
-      anillo = geometria.coordinates?.[0];
-    } else if (geometria?.type === 'MultiPolygon') {
-      anillo = geometria.coordinates?.[0]?.[0];
-    }
-
-    if (!Array.isArray(anillo) || anillo.length < 4) continue;
-
-    let dobleArea = 0;
-    let acumLatitud = 0;
-    let acumLongitud = 0;
-    let valido = true;
-
-    for (let indice = 0; indice < anillo.length - 1; indice += 1) {
-      const longitud1 = Number(anillo[indice]?.[0]);
-      const latitud1 = Number(anillo[indice]?.[1]);
-      const longitud2 = Number(anillo[indice + 1]?.[0]);
-      const latitud2 = Number(anillo[indice + 1]?.[1]);
-
-      if (
-        !Number.isFinite(longitud1) ||
-        !Number.isFinite(latitud1) ||
-        !Number.isFinite(longitud2) ||
-        !Number.isFinite(latitud2)
-      ) {
-        valido = false;
-        break;
-      }
-
-      const factor = longitud1 * latitud2 - longitud2 * latitud1;
-      dobleArea += factor;
-      acumLongitud += (longitud1 + longitud2) * factor;
-      acumLatitud += (latitud1 + latitud2) * factor;
-    }
-
-    if (!valido || Math.abs(dobleArea) < 1e-12) continue;
-
-    return [
-      acumLatitud / (3 * dobleArea),
-      acumLongitud / (3 * dobleArea),
-    ];
-  }
-
-  return null;
-}
-
-function generarRutaCruceZona(origen, puntoZona, destino) {
-  const primerTramo = interpolarRuta(origen, puntoZona, 5);
-  const segundoTramo = interpolarRuta(puntoZona, destino, 5);
-  return limpiarPuntosRuta([...primerTramo, ...segundoTramo.slice(1)]);
+  return normalizarLatLng([estacion.latitud, estacion.longitud]);
 }
 
 function formatearCosto(valor) {
@@ -203,6 +78,13 @@ function formatearCosto(valor) {
   return formatoCLP.format(numero);
 }
 
+function etiquetaFuenteRuta(fuente) {
+  if (fuente === 'osrm') return 'OSRM · calles en línea';
+  if (fuente === 'local') return 'Red local · respaldo offline';
+  if (fuente === 'libre') return 'Trazado libre';
+  return '';
+}
+
 export default function MiViajePage() {
   const [viajeActivo, setViajeActivo] = useState(null);
   const [estaciones, setEstaciones] = useState([]);
@@ -212,7 +94,13 @@ export default function MiViajePage() {
   const [errorVehiculos, setErrorVehiculos] = useState('');
   const [idVehiculo, setIdVehiculo] = useState('');
   const [idDestino, setIdDestino] = useState('');
+  const [waypoints, setWaypoints] = useState([]);
   const [puntosRuta, setPuntosRuta] = useState([]);
+  const [modoMapa, setModoMapa] = useState('marcar');
+  const [ajustarACalles, setAjustarACalles] = useState(true);
+  const [calculandoRuta, setCalculandoRuta] = useState(false);
+  const [fuenteRuta, setFuenteRuta] = useState(null);
+  const [notaEscenario, setNotaEscenario] = useState('');
   const [capasMapa, setCapasMapa] = useState(null);
   const [avisoMapa, setAvisoMapa] = useState('');
   const [resumenFinal, setResumenFinal] = useState(null);
@@ -222,6 +110,17 @@ export default function MiViajePage() {
   const [errorAccion, setErrorAccion] = useState('');
   const [exito, setExito] = useState('');
   const [revision, setRevision] = useState(0);
+
+  const ruteoControllerRef = useRef(null);
+
+  const abortarCalculoRuta = () => {
+    if (ruteoControllerRef.current) {
+      ruteoControllerRef.current.abort();
+      ruteoControllerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => abortarCalculoRuta(), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -325,8 +224,8 @@ export default function MiViajePage() {
 
   const estacionOrigen = viajeActivo
     ? (estaciones.find(
-      (estacion) => estacion.nombreEstacion === viajeActivo.estacionOrigen,
-    ) ??
+        (estacion) => estacion.nombreEstacion === viajeActivo.estacionOrigen,
+      ) ??
       estaciones.find(
         (estacion) =>
           estacion.nombreEstacion?.toLowerCase() ===
@@ -337,8 +236,8 @@ export default function MiViajePage() {
 
   const estacionDestino = idDestino
     ? (estaciones.find(
-      (estacion) => String(estacion.idEstacion) === String(idDestino),
-    ) ?? null)
+        (estacion) => String(estacion.idEstacion) === String(idDestino),
+      ) ?? null)
     : null;
 
   const coordenadasOrigen = useMemo(
@@ -351,10 +250,13 @@ export default function MiViajePage() {
     [estacionDestino],
   );
 
-  const centroideZona = useMemo(
-    () => obtenerCentroideZona(capasMapa?.zonasVelocidadReducida),
-    [capasMapa?.zonasVelocidadReducida],
-  );
+  const tieneZonasVelocidad = useMemo(() => {
+    const features = capasMapa?.zonasVelocidadReducida?.features;
+    return (
+      Array.isArray(features) &&
+      features.some((feature) => feature?.properties?.activa !== false)
+    );
+  }, [capasMapa?.zonasVelocidadReducida]);
 
   const marcadoresMapa = useMemo(() => {
     const marcadores = [];
@@ -375,6 +277,15 @@ export default function MiViajePage() {
       });
     }
 
+    waypoints.forEach((punto, indice) => {
+      marcadores.push({
+        posicion: punto,
+        etiqueta: `Punto ${indice + 1}`,
+        color: '#2563eb',
+        radio: 6,
+      });
+    });
+
     return marcadores;
   }, [
     coordenadasOrigen,
@@ -382,63 +293,210 @@ export default function MiViajePage() {
     viajeActivo?.estacionOrigen,
     estacionOrigen?.nombreEstacion,
     estacionDestino?.nombreEstacion,
+    waypoints,
   ]);
 
-  const manejarClickMapa = (latLng) => {
-    if (!viajeActivo || enviando) return;
-    setPuntosRuta((puntos) => [...puntos, [latLng.lat, latLng.lng]]);
-  };
+  const recalcularDesdeWaypoints = async (listaWaypoints, usarCalles) => {
+    abortarCalculoRuta();
 
-  const deshacerUltimoPunto = () => {
-    setPuntosRuta((puntos) => puntos.slice(0, -1));
+    if (listaWaypoints.length === 0) {
+      setPuntosRuta([]);
+      setFuenteRuta(null);
+      setCalculandoRuta(false);
+      return;
+    }
+
+    if (!usarCalles) {
+      setPuntosRuta(limpiarPuntosRuta(listaWaypoints));
+      setFuenteRuta('libre');
+      setCalculandoRuta(false);
+      return;
+    }
+
+    const baseRuteo = coordenadasOrigen
+      ? limpiarPuntosRuta([coordenadasOrigen, ...listaWaypoints])
+      : limpiarPuntosRuta(listaWaypoints);
+
+    if (baseRuteo.length < 2) {
+      setPuntosRuta(baseRuteo);
+      setFuenteRuta('libre');
+      setCalculandoRuta(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    ruteoControllerRef.current = controller;
+    setCalculandoRuta(true);
+
+    try {
+      const resultado = await calcularRutaPorCalles(baseRuteo, {
+        signal: controller.signal,
+      });
+
+      if (controller.signal.aborted) return;
+
+      setPuntosRuta(resultado.puntos);
+      setFuenteRuta(resultado.fuente);
+    } catch {
+      // Cancelada intencionalmente por otro clic, cambio de destino o desmontaje.
+    } finally {
+      if (ruteoControllerRef.current === controller) {
+        ruteoControllerRef.current = null;
+        setCalculandoRuta(false);
+      }
+    }
   };
 
   const limpiarRuta = () => {
+    abortarCalculoRuta();
+    setWaypoints([]);
     setPuntosRuta([]);
+    setFuenteRuta(null);
+    setNotaEscenario('');
+    setCalculandoRuta(false);
   };
 
-  const simularLlegadaValida = () => {
+  const manejarCambioDestino = (nuevoDestino) => {
+    setIdDestino(nuevoDestino);
+    setErrorAccion('');
+    limpiarRuta();
+  };
+
+  const manejarCambioAjusteCalles = (event) => {
+    const activo = event.target.checked;
+    setAjustarACalles(activo);
+    setNotaEscenario('');
+    if (waypoints.length > 0) {
+      recalcularDesdeWaypoints(waypoints, activo);
+    }
+  };
+
+  const manejarClickMapa = (latLng) => {
+    if (!viajeActivo || enviando || !idDestino || modoMapa !== 'marcar') return;
+
+    const nuevoPunto = normalizarLatLng([latLng.lat, latLng.lng]);
+    if (!nuevoPunto) return;
+
+    const ultimo = waypoints[waypoints.length - 1];
+    if (ultimo && distanciaMetros(ultimo, nuevoPunto) < 1) {
+      return;
+    }
+
+    const nuevosWaypoints = [...waypoints, nuevoPunto];
+    setWaypoints(nuevosWaypoints);
+    setNotaEscenario('');
+    setErrorAccion('');
+    recalcularDesdeWaypoints(nuevosWaypoints, ajustarACalles);
+  };
+
+  const deshacerUltimoPunto = () => {
+    if (waypoints.length === 0) {
+      limpiarRuta();
+      return;
+    }
+
+    const nuevosWaypoints = waypoints.slice(0, -1);
+    setWaypoints(nuevosWaypoints);
+    setNotaEscenario('');
+    recalcularDesdeWaypoints(nuevosWaypoints, ajustarACalles);
+  };
+
+  const ejecutarSimulacion = async (nombreEscenario, generador) => {
     if (!coordenadasOrigen || !coordenadasDestino) {
       setErrorAccion(
-        'Selecciona una estación de destino válida para simular la llegada.',
+        'Selecciona una estación de destino válida para calcular la ruta.',
       );
       return;
     }
 
-    setPuntosRuta(
-      generarRutaLlegadaValida(coordenadasOrigen, coordenadasDestino),
-    );
+    abortarCalculoRuta();
+    const controller = new AbortController();
+    ruteoControllerRef.current = controller;
+
+    setCalculandoRuta(true);
     setErrorAccion('');
+    setNotaEscenario('');
+
+    try {
+      const resultado = await generador(controller.signal);
+
+      if (controller.signal.aborted) return;
+
+      if (!resultado || !Array.isArray(resultado.puntos) || resultado.puntos.length < 2) {
+        setErrorAccion('No fue posible generar la ruta para este escenario.');
+        return;
+      }
+
+      setWaypoints([]);
+      setPuntosRuta(resultado.puntos);
+      setFuenteRuta(resultado.fuente);
+      setNotaEscenario(
+        resultado.nombreZona
+          ? `${nombreEscenario} (${resultado.nombreZona})`
+          : nombreEscenario,
+      );
+    } catch {
+      // Cancelada por el usuario al cambiar de acción o destino.
+    } finally {
+      if (ruteoControllerRef.current === controller) {
+        ruteoControllerRef.current = null;
+        setCalculandoRuta(false);
+      }
+    }
   };
+
+  const simularLlegadaValida = () =>
+    ejecutarSimulacion('Ruta válida por calles (<30 m del destino)', (signal) =>
+      generarRutaValidaPorCalles(coordenadasOrigen, coordenadasDestino, {
+        signal,
+      }),
+    );
 
   const simularCruceZona = () => {
-    if (!coordenadasOrigen || !coordenadasDestino) {
+    if (!tieneZonasVelocidad) {
       setErrorAccion(
-        'Selecciona una estación de destino válida para simular la ruta.',
+        'No hay zonas de velocidad reducida activas para simular el cruce.',
       );
       return;
     }
 
-    if (!centroideZona) {
-      setErrorAccion(
-        'No hay zonas de velocidad reducida cargadas para simular el cruce.',
-      );
-      return;
-    }
-
-    setPuntosRuta(
-      generarRutaCruceZona(
+    ejecutarSimulacion('Cruce por zona de velocidad reducida', (signal) =>
+      generarRutaCruceZonaPorCalles(
         coordenadasOrigen,
-        centroideZona,
         coordenadasDestino,
+        capasMapa?.zonasVelocidadReducida,
+        { signal },
       ),
     );
-    setErrorAccion('');
   };
+
+  const simularRechazoDistancia = () =>
+    ejecutarSimulacion(
+      'Rechazo esperado (>30 m): finaliza ~160 m antes del destino dentro del área',
+      (signal) =>
+        generarRutaRechazoDistancia(
+          coordenadasOrigen,
+          coordenadasDestino,
+          capasMapa?.areasOperacion,
+          { signal },
+        ),
+    );
+
+  const simularRechazoFueraArea = () =>
+    ejecutarSimulacion(
+      'Rechazo esperado (fuera de área): finaliza fuera del polígono de operación',
+      (signal) =>
+        generarRutaRechazoFueraArea(
+          coordenadasOrigen,
+          coordenadasDestino,
+          capasMapa?.areasOperacion,
+          { signal },
+        ),
+    );
 
   async function manejarViaje(event) {
     event.preventDefault();
-    if (enviando || cargando || errorCarga) return;
+    if (enviando || cargando || errorCarga || calculandoRuta) return;
 
     const identificador = Number(viajeActivo ? idDestino : idVehiculo);
 
@@ -453,7 +511,7 @@ export default function MiViajePage() {
 
     if (viajeActivo && puntosRuta.length < 2) {
       setErrorAccion(
-        'Marca al menos 2 puntos en el mapa para registrar tu trayectoria, o usa una simulación.',
+        'Marca al menos 2 puntos en el mapa para registrar tu trayectoria, o usa una ruta de prueba.',
       );
       return;
     }
@@ -465,7 +523,7 @@ export default function MiViajePage() {
     try {
       if (viajeActivo) {
         const trayectoriaGeoJson = construirLineStringGeoJson(puntosRuta);
-        const { data } = await viajeService.finalizar(
+        const data = await viajeService.finalizar(
           viajeActivo.idViaje,
           identificador,
           trayectoriaGeoJson,
@@ -480,7 +538,7 @@ export default function MiViajePage() {
             ? data.advertenciasGeneradas
             : [],
         });
-        setPuntosRuta([]);
+        limpiarRuta();
       } else {
         const resultado = await viajeService.iniciar(identificador);
         setResumenFinal(null);
@@ -490,12 +548,13 @@ export default function MiViajePage() {
       setIdEstacionOrigen('');
       setIdVehiculo('');
       setIdDestino('');
+      setCargando(true);
+      setRevision((valor) => valor + 1);
     } catch (err) {
+      // En rechazo (ej. 409 fuera de área o >30 m) mantenemos el mapa, zoom y ruta intactos.
       setErrorAccion(getErrorMessage(err));
     } finally {
-      setCargando(true);
       setEnviando(false);
-      setRevision((valor) => valor + 1);
     }
   }
 
@@ -643,10 +702,9 @@ export default function MiViajePage() {
                       select
                       label="Estación de destino"
                       value={idDestino}
-                      onChange={(event) => {
-                        setIdDestino(event.target.value);
-                        setErrorAccion('');
-                      }}
+                      onChange={(event) =>
+                        manejarCambioDestino(event.target.value)
+                      }
                       disabled={enviando || estaciones.length === 0}
                       required
                       fullWidth
@@ -675,23 +733,91 @@ export default function MiViajePage() {
                     )}
 
                     <Box>
-                      <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                        Trazado GPS de tu ruta
-                      </Typography>
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: 1,
+                        }}
+                      >
+                        <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                          Trazado GPS de tu ruta
+                        </Typography>
+
+                        <Box
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 2,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <ToggleButtonGroup
+                            value={modoMapa}
+                            exclusive
+                            size="small"
+                            aria-label="Modo de interacción con el mapa"
+                            disabled={enviando || !idDestino}
+                            onChange={(_, nuevoModo) => {
+                              if (nuevoModo) setModoMapa(nuevoModo);
+                            }}
+                          >
+                            <ToggleButton value="explorar">
+                              Explorar mapa
+                            </ToggleButton>
+                            <ToggleButton value="marcar">
+                              Marcar puntos
+                            </ToggleButton>
+                          </ToggleButtonGroup>
+
+                          <FormControlLabel
+                            control={
+                              <Switch
+                                checked={ajustarACalles}
+                                onChange={manejarCambioAjusteCalles}
+                                disabled={enviando || !idDestino}
+                                color="primary"
+                              />
+                            }
+                            label="Ajustar ruta a calles"
+                          />
+                        </Box>
+                      </Box>
+
                       <Typography
                         variant="body2"
                         color="text.secondary"
                         sx={{ mt: 0.5, mb: 1.5 }}
                       >
-                        Haz clic en el mapa para agregar puntos a tu
-                        trayectoria. Marca al menos 2 puntos y termina dentro
-                        del círculo verde de 30 m de la estación de destino.
+                        {!idDestino
+                          ? 'Selecciona una estación de destino para trazar o calcular tu ruta.'
+                          : modoMapa === 'explorar'
+                            ? 'Modo explorar: puedes mover el mapa y consultar estaciones o zonas sin agregar puntos.'
+                            : ajustarACalles
+                              ? 'Haz clic en el mapa para agregar puntos intermedios y calcular el recorrido por calles, o usa una ruta de prueba.'
+                              : 'Modo libre activado: cada clic agrega el punto exacto sin ajustarlo a calles.'}
                       </Typography>
+
+                      {!idDestino && estaciones.length > 0 && (
+                        <Alert severity="info" sx={{ mb: 1.5 }}>
+                          Selecciona una estación de destino para habilitar el
+                          trazado en el mapa y las rutas de prueba.
+                        </Alert>
+                      )}
 
                       {avisoMapa && (
                         <Alert severity="info" sx={{ mb: 1.5 }}>
                           {avisoMapa}
                         </Alert>
+                      )}
+
+                      {calculandoRuta && (
+                        <LinearProgress
+                          aria-label="Calculando ruta por calles"
+                          sx={{ mb: 1 }}
+                        />
                       )}
 
                       <MapaGeoespacial
@@ -700,7 +826,7 @@ export default function MiViajePage() {
                           coordenadasOrigen ??
                           CENTRO_SANTIAGO
                         }
-                        zoom={14}
+                        zoom={coordenadasDestino ? 15 : 14}
                         altura={420}
                         capasGeoJson={capasMapa ?? CAPAS_VACIAS}
                         trayectoria={puntosRuta}
@@ -710,7 +836,11 @@ export default function MiViajePage() {
                             ? { centro: coordenadasDestino, metros: 30 }
                             : null
                         }
-                        onClickMapa={manejarClickMapa}
+                        onClickMapa={
+                          idDestino && modoMapa === 'marcar'
+                            ? manejarClickMapa
+                            : undefined
+                        }
                       />
 
                       <Box
@@ -722,34 +852,17 @@ export default function MiViajePage() {
                         }}
                       >
                         <Button
-                          variant="outlined"
-                          size="small"
-                          onClick={deshacerUltimoPunto}
-                          disabled={enviando || puntosRuta.length === 0}
-                        >
-                          Deshacer último punto
-                        </Button>
-
-                        <Button
-                          variant="outlined"
-                          size="small"
-                          onClick={limpiarRuta}
-                          disabled={enviando || puntosRuta.length === 0}
-                        >
-                          Limpiar ruta
-                        </Button>
-
-                        <Button
                           variant="contained"
                           size="small"
                           onClick={simularLlegadaValida}
                           disabled={
                             enviando ||
+                            calculandoRuta ||
                             !coordenadasOrigen ||
                             !coordenadasDestino
                           }
                         >
-                          {'Simular llegada válida (<30 m)'}
+                          {'Ruta válida (<30 m)'}
                         </Button>
 
                         <Button
@@ -759,25 +872,112 @@ export default function MiViajePage() {
                           onClick={simularCruceZona}
                           disabled={
                             enviando ||
+                            calculandoRuta ||
                             !coordenadasOrigen ||
                             !coordenadasDestino ||
-                            !centroideZona
+                            !tieneZonasVelocidad
                           }
                         >
-                          Simular cruce por zona reducida
+                          Cruce zona reducida
+                        </Button>
+
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          color="warning"
+                          onClick={simularRechazoDistancia}
+                          disabled={
+                            enviando ||
+                            calculandoRuta ||
+                            !coordenadasOrigen ||
+                            !coordenadasDestino
+                          }
+                        >
+                          {'Rechazo (>30 m)'}
+                        </Button>
+
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          color="error"
+                          onClick={simularRechazoFueraArea}
+                          disabled={
+                            enviando ||
+                            calculandoRuta ||
+                            !coordenadasOrigen ||
+                            !coordenadasDestino
+                          }
+                        >
+                          Rechazo (fuera de área)
+                        </Button>
+
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          onClick={deshacerUltimoPunto}
+                          disabled={
+                            enviando ||
+                            calculandoRuta ||
+                            waypoints.length === 0
+                          }
+                        >
+                          Deshacer último punto
+                        </Button>
+
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          onClick={limpiarRuta}
+                          disabled={
+                            enviando ||
+                            (waypoints.length === 0 && puntosRuta.length === 0)
+                          }
+                        >
+                          Limpiar ruta
                         </Button>
                       </Box>
 
-                      <Typography
-                        variant="body2"
-                        color="text.secondary"
-                        sx={{ mt: 1 }}
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 1,
+                          flexWrap: 'wrap',
+                          mt: 1.25,
+                        }}
                       >
-                        Puntos marcados: {puntosRuta.length}.{' '}
-                        {puntosRuta.length < 2
-                          ? 'Marca al menos 2 puntos o usa una simulación.'
-                          : 'Ruta lista para enviar.'}
-                      </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                          Vértices de ruta: {puntosRuta.length}
+                          {waypoints.length > 0
+                            ? ` (${waypoints.length} ${waypoints.length === 1 ? 'clic' : 'clics'})`
+                            : ''}
+                          .{' '}
+                          {puntosRuta.length < 2
+                            ? 'Marca al menos 2 puntos o elige una ruta de prueba.'
+                            : 'Ruta lista para enviar.'}
+                        </Typography>
+
+                        {fuenteRuta && (
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            color={
+                              fuenteRuta === 'osrm' ? 'primary' : 'default'
+                            }
+                            label={etiquetaFuenteRuta(fuenteRuta)}
+                          />
+                        )}
+                      </Box>
+
+                      {notaEscenario && (
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{ display: 'block', mt: 0.5 }}
+                        >
+                          Escenario cargado: {notaEscenario}
+                        </Typography>
+                      )}
                     </Box>
                   </>
                 ) : (
@@ -860,6 +1060,7 @@ export default function MiViajePage() {
                   size="large"
                   disabled={
                     enviando ||
+                    calculandoRuta ||
                     (viajeActivo ? !idDestino : !idVehiculo)
                   }
                 >

@@ -986,8 +986,8 @@ VALUES
      ST_GeomFromText('LINESTRING(-70.6344 -33.4371, -70.6395 -33.4355, -70.6455 -33.4358, -70.6506 -33.4372)', 4326)),
     (10, 4, 13, 6, 2, 4, '2026-10-19 08:30:00', '2026-10-19 08:48:00', 18, 3840.00, 'Finalizado',
      ST_GeomFromText('LINESTRING(-70.6315 -33.4427, -70.6390 -33.4429, -70.6455 -33.4430, -70.6518 -33.4430)', 4326)),
-    (11, 5, 6, 1, NULL, 3, '2026-10-19 09:00:00', NULL, NULL, NULL, 'Activo', NULL),
-    (12, 6, 14, 4, NULL, 4, '2026-10-19 09:10:00', NULL, NULL, NULL, 'Activo', NULL);
+    (11, 5, 6, 1, NULL, 3, NOW() - INTERVAL '15 minutes', NULL, NULL, NULL, 'Activo', NULL),
+    (12, 6, 14, 4, NULL, 4, NOW() - INTERVAL '10 minutes', NULL, NULL, NULL, 'Activo', NULL);
 
 -- Calcular punto final y distancia real en metros (geography) para los viajes finalizados semilla.
 UPDATE viajes
