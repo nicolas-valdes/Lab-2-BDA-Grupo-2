@@ -181,8 +181,9 @@ export default function HistorialPage() {
     setErrorRuta('');
   };
 
-  const puntoInicialRuta = obtenerPuntosTrayectoria(trayectoria)[0];
-  const centroRuta = puntoInicialRuta ?? CENTRO_SANTIAGO;
+  const puntosTrayectoria = obtenerPuntosTrayectoria(trayectoria);
+  const tieneTrayectoriaValida = puntosTrayectoria.length >= 2;
+  const centroRuta = puntosTrayectoria[0] ?? CENTRO_SANTIAGO;
   const capasDialogo = {
     areasOperacion: capasMapa?.areasOperacion ?? null,
     zonasVelocidadReducida: capasMapa?.zonasVelocidadReducida ?? null,
@@ -339,7 +340,7 @@ export default function HistorialPage() {
             </Alert>
           )}
 
-          {!cargandoRuta && !errorRuta && trayectoria && (
+          {!cargandoRuta && !errorRuta && tieneTrayectoriaValida && (
             <Box sx={{ pt: 1 }}>
               <Typography
                 variant="body2"
@@ -361,7 +362,7 @@ export default function HistorialPage() {
             </Box>
           )}
 
-          {!cargandoRuta && !errorRuta && !trayectoria && viajeRuta && (
+          {!cargandoRuta && !errorRuta && !tieneTrayectoriaValida && viajeRuta && (
             <Alert severity="info" sx={{ my: 1 }}>
               No hay trayectoria disponible para este viaje.
             </Alert>

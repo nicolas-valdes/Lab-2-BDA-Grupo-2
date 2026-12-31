@@ -8,6 +8,28 @@
 // Centro de Santiago de Chile en formato Leaflet [latitud, longitud].
 export const CENTRO_SANTIAGO = [-33.4372, -70.6506];
 
+function convertirNumeroValido(valor) {
+  if (valor === null || valor === undefined) {
+    return null;
+  }
+
+  if (typeof valor === 'string' && valor.trim() === '') {
+    return null;
+  }
+
+  const numero = Number(valor);
+
+  return Number.isFinite(numero) ? numero : null;
+}
+
+function esLatitudValida(latitud) {
+  return latitud !== null && latitud >= -90 && latitud <= 90;
+}
+
+function esLongitudValida(longitud) {
+  return longitud !== null && longitud >= -180 && longitud <= 180;
+}
+
 /**
  * Convierte una coordenada GeoJSON [longitud, latitud] a formato Leaflet [latitud, longitud].
  *
@@ -19,10 +41,10 @@ export function aLatLng(coordGeoJson) {
     return null;
   }
 
-  const longitud = Number(coordGeoJson[0]);
-  const latitud = Number(coordGeoJson[1]);
+  const longitud = convertirNumeroValido(coordGeoJson[0]);
+  const latitud = convertirNumeroValido(coordGeoJson[1]);
 
-  if (!Number.isFinite(longitud) || !Number.isFinite(latitud)) {
+  if (!esLatitudValida(latitud) || !esLongitudValida(longitud)) {
     return null;
   }
 
@@ -40,10 +62,10 @@ export function aCoordGeoJson(latLng) {
     return null;
   }
 
-  const latitud = Number(latLng[0]);
-  const longitud = Number(latLng[1]);
+  const latitud = convertirNumeroValido(latLng[0]);
+  const longitud = convertirNumeroValido(latLng[1]);
 
-  if (!Number.isFinite(latitud) || !Number.isFinite(longitud)) {
+  if (!esLatitudValida(latitud) || !esLongitudValida(longitud)) {
     return null;
   }
 
@@ -82,13 +104,12 @@ export function obtenerPuntosTrayectoria(trayectoria) {
   }
 
   if (Array.isArray(trayectoria)) {
-    return trayectoria.filter(
-      (punto) =>
-        Array.isArray(punto) &&
-        punto.length >= 2 &&
-        Number.isFinite(Number(punto[0])) &&
-        Number.isFinite(Number(punto[1])),
-    ).map((punto) => [Number(punto[0]), Number(punto[1])]);
+    return trayectoria
+      .map((punto) => {
+        const coordenada = aCoordGeoJson(punto);
+        return coordenada ? aLatLng(coordenada) : null;
+      })
+      .filter(Boolean);
   }
 
   const geometria =
@@ -114,13 +135,9 @@ export function obtenerPuntosTrayectoria(trayectoria) {
  * @returns {string} Distancia formateada o "—" si no es válida.
  */
 export function formatearDistancia(metros) {
-  if (metros === null || metros === undefined || metros === '') {
-    return '—';
-  }
+  const valor = convertirNumeroValido(metros);
 
-  const valor = Number(metros);
-
-  if (!Number.isFinite(valor)) {
+  if (valor === null) {
     return '—';
   }
 
