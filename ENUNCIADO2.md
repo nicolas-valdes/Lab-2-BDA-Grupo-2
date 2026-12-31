@@ -98,29 +98,29 @@ Si al momento de seguir el manual de instalación el sistema no funciona, no com
 ### B. Infraestructura PostGIS, Modelo Espacial e Índices GIST
 - [x] Actualizar `Base_De_Datos/Dockerfile` para instalar `postgresql-16-postgis-3` y `postgresql-16-postgis-3-scripts` manteniendo `postgresql-16-cron`.
 - [x] Habilitar `CREATE EXTENSION IF NOT EXISTS postgis;` en `Base_De_Datos/DB.sql`.
-- [ ] **Componente Espacial 1 — Estaciones (`POINT`):** Añadir columna `ubicacion GEOMETRY(Point, 4326)` en `estaciones` (sincronizada con `longitud`/`latitud`) + índice `GIST` (`idx_estaciones_ubicacion_gist`).
-- [ ] **Componente Espacial 2 — Trayectorias de Viajes (`LINESTRING`):** Añadir `trayectoria GEOMETRY(LineString, 4326)`, `ubicacion_fin GEOMETRY(Point, 4326)` y `distancia_metros DECIMAL(10,2)` en `viajes` + índices `GIST` (`idx_viajes_trayectoria_gist`, `idx_viajes_ubicacion_fin_gist`).
-- [ ] **Componente Espacial 3 — Área de Operación (`POLYGON`):** Crear tabla `zonas_operacion` con `poligono GEOMETRY(Polygon, 4326)` + índice `GIST` (`idx_zonas_operacion_poligono_gist`).
-- [ ] **Componente Espacial 4 — Zonas de Velocidad Reducida (`POLYGON`):** Crear tabla `zonas_velocidad_reducida` con `poligono GEOMETRY(Polygon, 4326)` + índice `GIST` (`idx_zonas_velocidad_poligono_gist`) y tabla `advertencias_usuarios`.
-- [ ] **Componente Espacial 5 — Sectores de la Ciudad (`POLYGON`):** Crear tabla `sectores_ciudad` con `poligono GEOMETRY(Polygon, 4326)` + índice `GIST` (`idx_sectores_ciudad_poligono_gist`) para agrupar el mapa de calor.
-- [ ] Poblar `DB.sql` con seeders geoespaciales realistas de Santiago/Providencia (estaciones, polígono de operación, parques/paseos de velocidad reducida, sectores urbanos, trayectorias GPS y advertencias iniciales).
+- [x] **Componente Espacial 1 — Estaciones (`POINT`):** Añadir columna `ubicacion GEOMETRY(Point, 4326)` en `estaciones` (sincronizada con `longitud`/`latitud`) + índice `GIST` (`idx_estaciones_ubicacion_gist`).
+- [x] **Componente Espacial 2 — Trayectorias de Viajes (`LINESTRING`):** Añadir `trayectoria GEOMETRY(LineString, 4326)`, `ubicacion_fin GEOMETRY(Point, 4326)` y `distancia_metros DECIMAL(10,2)` en `viajes` + índices `GIST` (`idx_viajes_trayectoria_gist`, `idx_viajes_ubicacion_fin_gist`).
+- [x] **Componente Espacial 3 — Área de Operación (`POLYGON`):** Crear tabla `zonas_operacion` con `poligono GEOMETRY(Polygon, 4326)` + índice `GIST` (`idx_zonas_operacion_poligono_gist`).
+- [x] **Componente Espacial 4 — Zonas de Velocidad Reducida (`POLYGON`):** Crear tabla `zonas_velocidad_reducida` con `poligono GEOMETRY(Polygon, 4326)` + índice `GIST` (`idx_zonas_velocidad_poligono_gist`) y tabla `advertencias_usuarios`.
+- [x] **Componente Espacial 5 — Sectores de la Ciudad (`POLYGON`):** Crear tabla `sectores_ciudad` con `poligono GEOMETRY(Polygon, 4326)` + índice `GIST` (`idx_sectores_ciudad_poligono_gist`) para agrupar el mapa de calor.
+- [x] Poblar `DB.sql` con seeders geoespaciales realistas de Santiago/Providencia (estaciones, polígono de operación, parques/paseos de velocidad reducida, sectores urbanos, trayectorias GPS y advertencias iniciales).
 
 ### C. Lógica Espacial en PostgreSQL / PostGIS (Las 6 Tareas del Grupo 2)
-- [ ] **Tarea PostGIS (Trigger Anclaje Virtual y Área de Operación):** Implementar `trigger_validar_fin_viaje_espacial` que impida finalizar un viaje si `ubicacion_fin` está fuera del área de operación (`ST_Contains`) o a más de 30 metros de la estación destino (`ST_DWithin` sobre `geography`).
-- [ ] **Procedimiento Almacenado (`finalizar_viaje` + `ST_Length`):** Actualizar `finalizar_viaje` para procesar la trayectoria GPS, calcular la distancia real recorrida en metros mediante `ST_Length(trayectoria::geography)` y almacenarla junto al cobro del viaje en una sola transacción.
-- [ ] **Zonas de Velocidad Reducida (`ST_Intersects`):** Implementar detección automática (`trigger_detectar_zonas_velocidad_reducida`) de viajes cuya trayectoria intersecta (`ST_Intersects`) zonas de velocidad reducida, registrando la advertencia en `advertencias_usuarios`.
+- [x] **Tarea PostGIS (Trigger Anclaje Virtual y Área de Operación):** Implementar `trigger_validar_fin_viaje_espacial` que impida finalizar un viaje si `ubicacion_fin` está fuera del área de operación (`ST_Contains`) o a más de 30 metros de la estación destino (`ST_DWithin` sobre `geography`).
+- [x] **Procedimiento Almacenado (`finalizar_viaje` + `ST_Length`):** Actualizar `finalizar_viaje` para procesar la trayectoria GPS, calcular la distancia real recorrida en metros mediante `ST_Length(trayectoria::geography)` y almacenarla junto al cobro del viaje en una sola transacción.
+- [x] **Zonas de Velocidad Reducida (`ST_Intersects`):** Implementar detección automática (`trigger_detectar_zonas_velocidad_reducida`) de viajes cuya trayectoria intersecta (`ST_Intersects`) zonas de velocidad reducida, registrando la advertencia en `advertencias_usuarios`.
 - [x] **Rebalanceo Inteligente (`ST_Distance`):** Implementar `fn_sugerir_origen_rebalanceo` y la versión inicial de `rebalancear_flota_inteligente`. Verificar en una base temporal la selección, el traslado, la reserva de una unidad, la distancia en metros y la atomicidad.
 - [x] Actualizar el procedimiento inteligente y la recuperación de la orden con `INOUT`. Verificar en PostgreSQL/PostGIS temporal la creación y sustitución de la firma, el ID devuelto por JDBC, el rollback, el aislamiento `READ COMMITTED` y la concurrencia con el inicio de viajes usando `FOR NO KEY UPDATE` en estaciones.
-- [ ] Integrar los ajustes de concurrencia de BE-1 y BE-2. Verificar en Docker Compose con el esquema final el inicio simultáneo de viajes, el rebalanceo manual e inteligente y la competencia por el último cupo con el cierre de viajes.
+- [ ] Verificar en Docker Compose con los ajustes de concurrencia de BE-1, BE-2 y BE-3 el inicio simultáneo de viajes, el rebalanceo manual e inteligente y la competencia por el último cupo con el cierre de viajes.
 - [x] **Vista Materializada (`"Corredores de Mayor Uso"`):** Crear `mv_corredores_mayor_uso` agrupando las trayectorias de viajes por `sectores_ciudad`, con índice único, función de refresco concurrente y programación automática con `pg_cron`.
 
 ### D. Capa de Servicios Backend (API REST + GeoJSON sin ORM)
-- [ ] Crear estructura/DTOs GeoJSON RFC 7946 (`Feature` y `FeatureCollection`) compatibles con Spring Boot `4.0.8` y Jackson 3 (`tools.jackson.*`).
-- [ ] Exponer endpoints GeoJSON de lectura y CRUD administrativo para estaciones (`/api/estaciones/geojson`), áreas de operación (`/api/zonas-operacion`) y zonas de velocidad reducida (`/api/zonas-velocidad-reducida`).
+- [x] Crear estructura/DTOs GeoJSON RFC 7946 (`Feature` y `FeatureCollection`) compatibles con Spring Boot `4.0.8` y Jackson 3 (`tools.jackson.*`).
+- [x] Exponer las lecturas GeoJSON de estaciones (`/api/estaciones/geojson`) y capas del mapa (`/api/mapa/capas`), y las lecturas y CRUD administrativos de áreas de operación (`/api/zonas-operacion`) y zonas de velocidad reducida (`/api/zonas-velocidad-reducida`).
 - [x] Implementar el CRUD GeoJSON de sectores (`/api/sectores-ciudad`) para el rol `Operador` y verificarlo en una base temporal con PostgreSQL y PostGIS.
-- [ ] Verificar el CRUD de sectores y el refresco de corredores en Docker Compose con el esquema espacial y los datos semilla definitivos de BE-1.
-- [ ] Actualizar `POST /api/viajes/{id}/finalizar` para recibir trayectoria/ubicación GPS en GeoJSON, devolver distancia real y propagar rechazos `409` del trigger PostGIS; añadir `GET /api/viajes/{id}/trayectoria`.
-- [ ] Exponer endpoints de advertencias de velocidad reducida (`GET /api/advertencias/mis-advertencias` para `Usuario` y `GET /api/advertencias` para `Operador`).
+- [ ] Verificar en Docker Compose el CRUD de sectores y los refrescos inicial, manual y horario de corredores con el esquema y los datos semilla definitivos de BE-1.
+- [x] Actualizar `POST /api/viajes/{id}/finalizar` para recibir trayectoria/ubicación GPS en GeoJSON, devolver distancia real y propagar rechazos `409` del trigger PostGIS; añadir `GET /api/viajes/{id}/trayectoria`.
+- [x] Exponer endpoints de advertencias de velocidad reducida (`GET /api/advertencias/mis-advertencias` para `Usuario` y `GET /api/advertencias` para `Operador`).
 - [x] Exponer `GET /api/rebalanceos/sugerencia` para `Operador` y verificar en PostgreSQL y PostGIS que la selección, el cupo y la ruta GeoJSON se calculan sin modificar datos.
 - [ ] Verificar `GET /api/rebalanceos/sugerencia` en Docker Compose con el esquema espacial y los datos semilla definitivos de BE-1.
 - [x] Exponer `POST /api/rebalanceos/inteligente` para `Operador` y verificar en PostgreSQL y PostGIS la orden exacta bajo concurrencia, la respuesta `201`, los rechazos y el rollback si falla la recuperación.
@@ -128,10 +128,10 @@ Si al momento de seguir el manual de instalación el sistema no funciona, no com
 - [x] Exponer `distanciaTrasladoMetros` y `esInteligente` como atributos de solo lectura en el CRUD de órdenes de rebalanceo y verificarlo con el rebalanceo manual en una base temporal.
 - [ ] Verificar las órdenes de rebalanceo con las columnas definitivas de BE-1 en Docker Compose.
 - [x] Exponer endpoint GeoJSON del Mapa de Calor `GET /api/reportes/corredores-mayor-uso` (y refresco manual `POST /api/reportes/corredores-mayor-uso/refrescar`) para `Operador`.
-- [ ] Proteger todas las nuevas rutas por rol (`ROLE_Usuario` / `ROLE_Operador`) en `SecurityConfig.java`.
+- [ ] Verificar los permisos de todas las nuevas rutas en el despliegue integrado según las reglas de `SecurityConfig.java`.
 
 ### E. Interfaz Web Frontend (React 19 + Mapas Interactivos)
-- [ ] Integrar librería cartográfica (`leaflet`) verificando compatibilidad con `npm ci` en Docker, `npm run lint` (`oxlint`) y `npm run build`.
+- [x] Integrar librería cartográfica (`leaflet`) verificando compatibilidad con `npm ci` en Docker, `npm run lint` (`oxlint`) y `npm run build`.
 - [ ] **Vista Usuario — Mapa de Red:** Mostrar en `PanelUsuario` el mapa interactivo con estaciones GeoJSON, polígono del área de operación y zonas de velocidad reducida.
 - [ ] **Vista Usuario — Mi Viaje GPS:** Permitir en `MiViajePage` trazar/simular la trayectoria GPS y punto de cierre sobre el mapa (permitiendo probar anclaje válido `≤ 30m`, rechazo `> 30m` y rechazo fuera del área de operación) y visualizar la distancia real recorrida al finalizar.
 - [ ] **Vista Usuario — Historial y Advertencias:** Mostrar `distanciaMetros` y visor de ruta en `HistorialPage`, más vista/sección de advertencias registradas por zonas de velocidad reducida.

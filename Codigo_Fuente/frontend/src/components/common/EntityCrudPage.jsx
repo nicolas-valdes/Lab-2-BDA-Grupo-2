@@ -17,6 +17,7 @@ import {
   TableCell,
   TableContainer,
   TableHead,
+  TablePagination,
   TableRow,
   TextField,
   Typography,
@@ -138,6 +139,9 @@ export default function EntityCrudPage({
   const [aEliminar, setAEliminar] = useState(null);
   const [eliminando, setEliminando] = useState(false);
 
+  const [pagina, setPagina] = useState(0);
+  const [filasPorPagina, setFilasPorPagina] = useState(10);
+
   const cargar = useCallback(async () => {
     setCargando(true);
     setError('');
@@ -246,6 +250,30 @@ export default function EntityCrudPage({
   const etiqueta =
     getLabel?.(aEliminar) ?? aEliminar?.[idField] ?? '';
 
+  const totalPaginas = Math.max(1, Math.ceil(items.length / filasPorPagina));
+  const paginaActual = Math.min(pagina, totalPaginas - 1);
+
+  useEffect(() => {
+    if (pagina > 0 && pagina >= totalPaginas) {
+      setPagina(0);
+    }
+  }, [pagina, totalPaginas]);
+
+  const itemsPaginados = items.slice(
+    paginaActual * filasPorPagina,
+    (paginaActual + 1) * filasPorPagina,
+  );
+
+  const cambiarPagina = (evento, nuevaPagina) => {
+    setPagina(nuevaPagina);
+  };
+
+  const cambiarFilasPorPagina = (evento) => {
+    const valor = Number.parseInt(evento.target.value, 10);
+    setFilasPorPagina(Number.isNaN(valor) ? 10 : valor);
+    setPagina(0);
+  };
+
   return (
     <Box>
       <Box
@@ -301,86 +329,110 @@ export default function EntityCrudPage({
           <CircularProgress />
         </Box>
       ) : (
-        <TableContainer component={Paper} variant="outlined">
-          <Table sx={{ minWidth: 700 }}>
-            <TableHead>
-              <TableRow>
-                {columns.map((columna) => (
-                  <TableCell
-                    key={columna.field}
-                    align={columna.align ?? 'left'}
-                  >
-                    {columna.label}
-                  </TableCell>
-                ))}
-                <TableCell align="right">Acciones</TableCell>
-              </TableRow>
-            </TableHead>
-
-            <TableBody>
-              {items.map((item) => (
-                <TableRow key={item[idField]} hover>
+        <>
+          <TableContainer component={Paper} variant="outlined">
+            <Table sx={{ minWidth: 700 }}>
+              <TableHead>
+                <TableRow>
                   {columns.map((columna) => (
                     <TableCell
                       key={columna.field}
                       align={columna.align ?? 'left'}
                     >
-                      {columna.render
-                        ? columna.render(item)
-                        : item[columna.field] ?? '—'}
+                      {columna.label}
                     </TableCell>
                   ))}
+                  <TableCell align="right">Acciones</TableCell>
+                </TableRow>
+              </TableHead>
 
-                  <TableCell align="right">
-                    <Box
-                      sx={{
-                        display: 'flex',
-                        justifyContent: 'flex-end',
-                        gap: 0.5,
-                        flexWrap: 'wrap',
-                      }}
+              <TableBody>
+                {itemsPaginados.map((item) => (
+                  <TableRow key={item[idField]} hover>
+                    {columns.map((columna) => (
+                      <TableCell
+                        key={columna.field}
+                        align={columna.align ?? 'left'}
+                      >
+                        {columna.render
+                          ? columna.render(item)
+                          : item[columna.field] ?? '—'}
+                      </TableCell>
+                    ))}
+
+                    <TableCell align="right">
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          justifyContent: 'flex-end',
+                          gap: 0.5,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        {canEdit && (
+                          <Button
+                            size="small"
+                            startIcon={<EditIcon />}
+                            onClick={() => abrirEditar(item)}
+                          >
+                            Editar
+                          </Button>
+                        )}
+
+                        {canDelete && (
+                          <Button
+                            size="small"
+                            color="error"
+                            startIcon={<DeleteIcon />}
+                            onClick={() => setAEliminar(item)}
+                          >
+                            Eliminar
+                          </Button>
+                        )}
+                      </Box>
+                    </TableCell>
+                  </TableRow>
+                ))}
+
+                {items.length === 0 && (
+                  <TableRow>
+                    <TableCell
+                      colSpan={columns.length + 1}
+                      align="center"
+                      sx={{ py: 5 }}
                     >
-                      {canEdit && (
-                        <Button
-                          size="small"
-                          startIcon={<EditIcon />}
-                          onClick={() => abrirEditar(item)}
-                        >
-                          Editar
-                        </Button>
-                      )}
+                      <Typography color="text.secondary">
+                        No hay registros.
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
 
-                      {canDelete && (
-                        <Button
-                          size="small"
-                          color="error"
-                          startIcon={<DeleteIcon />}
-                          onClick={() => setAEliminar(item)}
-                        >
-                          Eliminar
-                        </Button>
-                      )}
-                    </Box>
-                  </TableCell>
-                </TableRow>
-              ))}
-
-              {items.length === 0 && (
-                <TableRow>
-                  <TableCell
-                    colSpan={columns.length + 1}
-                    align="center"
-                    sx={{ py: 5 }}
-                  >
-                    <Typography color="text.secondary">
-                      No hay registros.
-                    </Typography>
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
+          <TablePagination
+            component="div"
+            count={items.length}
+            page={paginaActual}
+            onPageChange={cambiarPagina}
+            rowsPerPage={filasPorPagina}
+            onRowsPerPageChange={cambiarFilasPorPagina}
+            rowsPerPageOptions={[5, 10, 25]}
+            labelRowsPerPage="Filas por página:"
+            labelDisplayedRows={({ from, to, count }) =>
+              `${from}–${to} de ${count !== -1 ? count : `más de ${to}`}`
+            }
+            getItemAriaLabel={(tipo) => {
+              if (tipo === 'first') return 'Primera página';
+              if (tipo === 'last') return 'Última página';
+              if (tipo === 'next') return 'Página siguiente';
+              if (tipo === 'previous') return 'Página anterior';
+              return tipo;
+            }}
+            sx={{ mt: 1 }}
+          />
+        </>
       )}
 
       <Dialog

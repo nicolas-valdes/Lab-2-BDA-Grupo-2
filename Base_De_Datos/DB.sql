@@ -31,6 +31,7 @@ CREATE TABLE estaciones(
 	direccion VARCHAR(200) NOT NULL,
 	latitud DECIMAL(9,6) NOT NULL,
 	longitud DECIMAL(9,6) NOT NULL,
+    ubicacion GEOMETRY(POINT, 4326) NOT NULL,
 	capacidad INT NOT NULL CHECK (capacidad > 0),
 	estacion_activa BOOLEAN NOT NULL DEFAULT TRUE
 );
@@ -41,8 +42,10 @@ CREATE TABLE ordenes_rebalanceo(
 	id_estacion_destino BIGINT NOT NULL CHECK (id_estacion_origen <> id_estacion_destino),
 	id_operador BIGINT NOT NULL,
 	cantidad_vehiculos INT NOT NULL CHECK (cantidad_vehiculos > 0),
+    distancia_traslado_metros DECIMAL(10,2) CHECK (distancia_traslado_metros >= 0),
 	fecha_orden TIMESTAMP NOT NULL DEFAULT NOW(),
 	estado_orden VARCHAR(20) NOT NULL CHECK (estado_orden IN ('Completada')),
+    es_inteligente BOOLEAN NOT NULL DEFAULT FALSE,
 	FOREIGN KEY (id_estacion_origen) REFERENCES estaciones(id_estacion),
 	FOREIGN KEY (id_estacion_destino) REFERENCES estaciones(id_estacion),
 	FOREIGN KEY (id_operador) REFERENCES usuarios(id_usuario)
@@ -104,9 +107,12 @@ CREATE TABLE viajes(
 	id_origen BIGINT NOT NULL,
 	id_destino BIGINT,
 	id_tarifa BIGINT NOT NULL,
+    trayectoria GEOMETRY(LINESTRING, 4326),
 	fecha_inicio TIMESTAMP NOT NULL DEFAULT NOW(),
 	fecha_fin TIMESTAMP CHECK (fecha_fin >= fecha_inicio),
+    ubicacion_fin GEOMETRY(POINT, 4326),
 	minutos_viaje INT CHECK (minutos_viaje >= 0),
+    distancia_metros DECIMAL(10,2) CHECK (distancia_metros >= 0),
 	costo DECIMAL(12,2) CHECK (costo >= 0),
 	estado_viaje VARCHAR(20) NOT NULL CHECK (estado_viaje IN ('Activo', 'Finalizado')),
 	FOREIGN KEY (id_usuario) REFERENCES usuarios(id_usuario),
@@ -127,6 +133,45 @@ CREATE TABLE movimientos_billeteras(
 	FOREIGN KEY (id_viaje) REFERENCES viajes(id_viaje)
 );
 
+-- === [BE-1] Nuevas tablas geoespaciales y de advertencias ===
+
+CREATE TABLE zonas_operacion(
+	id_zona BIGSERIAL PRIMARY KEY,
+	nombre_zona VARCHAR(100) UNIQUE NOT NULL,
+	descripcion TEXT,
+	poligono GEOMETRY(Polygon, 4326) NOT NULL,
+	activa BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE TABLE zonas_velocidad_reducida(
+	id_zona_velocidad BIGSERIAL PRIMARY KEY,
+	nombre_zona VARCHAR(100) UNIQUE NOT NULL,
+	tipo_zona VARCHAR(50) NOT NULL,
+	velocidad_maxima_kmh INT NOT NULL CHECK (velocidad_maxima_kmh > 0),
+	poligono GEOMETRY(Polygon, 4326) NOT NULL,
+	activa BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE TABLE advertencias_usuarios(
+	id_advertencia BIGSERIAL PRIMARY KEY,
+	id_usuario BIGINT NOT NULL,
+	id_viaje BIGINT NOT NULL,
+	id_zona_velocidad BIGINT NOT NULL,
+	mensaje TEXT NOT NULL,
+	fecha_advertencia TIMESTAMP NOT NULL DEFAULT NOW(),
+	FOREIGN KEY (id_usuario) REFERENCES usuarios(id_usuario),
+	FOREIGN KEY (id_viaje) REFERENCES viajes(id_viaje),
+	FOREIGN KEY (id_zona_velocidad) REFERENCES zonas_velocidad_reducida(id_zona_velocidad),
+	UNIQUE (id_viaje, id_zona_velocidad)
+);
+
+CREATE TABLE sectores_ciudad(
+	id_sector BIGSERIAL PRIMARY KEY,
+	nombre_sector VARCHAR(100) UNIQUE NOT NULL,
+	comuna VARCHAR(80) NOT NULL,
+	poligono GEOMETRY(Polygon, 4326) NOT NULL
+);
+
 -- Índices y triggers
 
 -- Tarea 8: Índice sobre el estado del vehículo.
@@ -140,6 +185,25 @@ CREATE INDEX idx_viajes_usuario ON viajes(id_usuario);
 -- Tarea 8: Índice sobre la fecha de inicio del viaje.
 
 CREATE INDEX idx_viajes_fecha_inicio ON viajes(fecha_inicio);
+
+-- Indices espaciales GIST.
+
+-- Indice sobre la ubicación de las estaciones para consultas espaciales.
+CREATE INDEX idx_estaciones_ubicacion_gist ON estaciones USING GIST(ubicacion);
+
+-- Indice sobre la trayectoria de los viajes para consultas espaciales.
+
+CREATE INDEX idx_viajes_trayectoria_gist ON viajes USING GIST(trayectoria);
+
+-- Indice sobre la ubicación final de los viajes para consultas espaciales.
+
+CREATE INDEX idx_viajes_ubicacion_fin_gist ON viajes USING GIST (ubicacion_fin);
+
+CREATE INDEX idx_zonas_operacion_poligono_gist ON zonas_operacion USING GIST (poligono);
+
+CREATE INDEX idx_zonas_velocidad_poligono_gist ON zonas_velocidad_reducida USING GIST (poligono);
+
+CREATE INDEX idx_sectores_ciudad_poligono_gist ON sectores_ciudad USING GIST (poligono);
 
 -- Tarea 5: Trigger 1. Impide iniciar un viaje con saldo negativo, con otro viaje activo
 -- o con un scooter bajo el 20% de batería.
@@ -268,93 +332,37 @@ AFTER INSERT OR UPDATE OF id_rol ON usuarios
 FOR EACH ROW
 EXECUTE FUNCTION crear_billetera_usuario();
 
--- Procedimientos almacenados
--- Tarea 3: Procedimiento 1. Finaliza un viaje: registra el término, calcula el costo, descuenta la billetera
--- y ancla el vehículo en la estación de destino.
+-- Trigger para sincronizar la columna "ubicacion" con latitud y longitud.
 
-CREATE OR REPLACE PROCEDURE finalizar_viaje(p_id_viaje BIGINT, p_id_estacion_destino BIGINT)
-LANGUAGE plpgsql AS $$
-DECLARE
-    var_minutos_uso INT;
-    var_id_usuario BIGINT;
-    var_id_vehiculo BIGINT;
-    var_id_tarifa BIGINT;
-    var_fecha_inicio TIMESTAMP;
-    var_fecha_fin TIMESTAMP := NOW();
-    var_valor_desbloqueo DECIMAL(10,2);
-    var_valor_minuto DECIMAL(10,2);
-    var_costo_final DECIMAL(12,2);
-    var_id_billetera BIGINT;
-    var_capacidad_destino INT;
-    var_ocupacion_destino BIGINT;
+CREATE OR REPLACE FUNCTION actualizar_ubicacion_estacion()
+RETURNS TRIGGER
+AS
+$BODY$
 BEGIN
-    -- Estación de destino.
-    SELECT capacidad INTO var_capacidad_destino
-    FROM estaciones
-    WHERE id_estacion = p_id_estacion_destino AND estacion_activa = TRUE
-    FOR UPDATE;
+    IF NEW.ubicacion IS NULL
+        OR (TG_OP = 'UPDATE'
+            AND (NEW.latitud IS DISTINCT FROM OLD.latitud OR NEW.longitud IS
+            DISTINCT FROM OLD.longitud)
+            AND NEW.ubicacion IS NOT DISTINCT FROM OLD.ubicacion) THEN
+        NEW.ubicacion := ST_SetSRID(ST_MakePoint(NEW.longitud, NEW.latitud), 4326);
 
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Error: La estación de destino % no existe o está inactiva.', p_id_estacion_destino;
+    ELSIF TG_OP = 'INSERT' OR NEW.ubicacion IS DISTINCT FROM OLD.ubicacion THEN
+        NEW.latitud := ST_Y(NEW.ubicacion);
+        NEW.longitud := ST_X(NEW.ubicacion);
     END IF;
 
-    -- Viaje activo.
-    SELECT fecha_inicio, id_usuario, id_vehiculo, id_tarifa
-    INTO var_fecha_inicio, var_id_usuario, var_id_vehiculo, var_id_tarifa
-    FROM viajes
-    WHERE id_viaje = p_id_viaje AND estado_viaje = 'Activo'
-    FOR UPDATE;
-
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Error: El viaje % no existe o ya está Finalizado.', p_id_viaje;
-    END IF;
-
-    -- Cupo de la estación de destino.
-    SELECT COUNT(*) INTO var_ocupacion_destino
-    FROM vehiculos
-    WHERE id_estacion = p_id_estacion_destino;
-
-    IF var_ocupacion_destino + 1 > var_capacidad_destino THEN
-        RAISE EXCEPTION 'Error: La estación de destino % está llena (ocupación: %, capacidad: %).',
-            p_id_estacion_destino, var_ocupacion_destino, var_capacidad_destino;
-    END IF;
-
-    -- Minutos de uso (mínimo 1).
-    var_minutos_uso := GREATEST(1, CEIL(EXTRACT(EPOCH FROM (var_fecha_fin - var_fecha_inicio)) / 60.0))::INT;
-
-    -- Tarifa del viaje.
-    SELECT valor_desbloqueo, valor_minuto
-    INTO var_valor_desbloqueo, var_valor_minuto
-    FROM tarifas
-    WHERE id_tarifa = var_id_tarifa;
-
-    var_costo_final := var_valor_desbloqueo + (var_minutos_uso * var_valor_minuto);
-
-    -- Cierre del viaje.
-    UPDATE viajes
-    SET fecha_fin = var_fecha_fin,
-        minutos_viaje = var_minutos_uso,
-        costo = var_costo_final,
-        id_destino = p_id_estacion_destino,
-        estado_viaje = 'Finalizado'
-    WHERE id_viaje = p_id_viaje;
-
-    -- Cobro en la billetera y movimiento.
-    UPDATE billeteras
-    SET saldo = saldo - var_costo_final
-    WHERE id_usuario = var_id_usuario
-    RETURNING id_billetera INTO var_id_billetera;
-
-    INSERT INTO movimientos_billeteras (id_billetera, id_viaje, tipo_movimiento, monto, fecha_movimiento)
-    VALUES (var_id_billetera, p_id_viaje, 'Cobro_viaje', var_costo_final, var_fecha_fin);
-
-    -- Vehículo anclado en el destino.
-    UPDATE vehiculos
-    SET id_estacion = p_id_estacion_destino,
-        estado_vehiculo = 'Disponible'
-    WHERE id_vehiculo = var_id_vehiculo;
+    RETURN NEW;
 END;
-$$;
+$BODY$
+LANGUAGE plpgsql;
+
+CREATE TRIGGER trigger_sincronizar_ubicacion_estacion
+BEFORE INSERT OR UPDATE OF latitud, longitud, ubicacion ON estaciones
+FOR EACH ROW
+EXECUTE FUNCTION actualizar_ubicacion_estacion();
+
+-- Procedimientos almacenados
+-- (Nota: finalizar_viaje fue evolucionado con soporte PostGIS en el bloque [BE-2] Zhino.)
 
 -- Tarea 4: Procedimiento 2. Rebalancea la flota: traslada vehículos de un tipo entre dos estaciones,
 -- valida capacidad y operador, y registra la orden de traslado.
@@ -373,9 +381,8 @@ DECLARE
     var_vehiculos BIGINT[];
     var_id_orden BIGINT;
 BEGIN
-    -- No admite REPEATABLE READ: conservaría una ocupación desactualizada.
-    IF current_setting('transaction_isolation') = 'repeatable read' THEN
-        RAISE EXCEPTION 'rebalancear_flota no admite REPEATABLE READ; utilice READ COMMITTED o SERIALIZABLE.';
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'rebalancear_flota solo admite READ COMMITTED.';
     END IF;
 
     IF p_cantidad_vehiculos IS NULL OR p_cantidad_vehiculos <= 0 THEN
@@ -395,7 +402,7 @@ BEGIN
     FROM estaciones
     WHERE id_estacion IN (p_id_estacion_origen, p_id_estacion_destino)
     ORDER BY id_estacion
-    FOR UPDATE;
+    FOR NO KEY UPDATE;
 
     PERFORM 1
     FROM estaciones
@@ -634,6 +641,222 @@ BEGIN
 END;
 $$;
 
+-- === [BE-2] Zhino ===
+-- Viajes espaciales (PostGIS): validación de área de operación y anclaje virtual de 30 m,
+-- distancia real recorrida con ST_Length sobre geography y advertencias por zonas de velocidad reducida.
+-- Depende de las tablas y columnas espaciales de BE-1 (CONTRATO.md §3).
+
+-- Trigger 1. Impide finalizar un viaje fuera del área de operación o a más de 30 m de la estación destino.
+CREATE OR REPLACE FUNCTION validar_fin_viaje_espacial()
+RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_ubicacion_estacion GEOMETRY(Point, 4326);
+BEGIN
+    IF NEW.ubicacion_fin IS NULL THEN
+        RAISE EXCEPTION 'Error: Debe indicar la ubicación final del vehículo.';
+    END IF;
+
+    -- Contención topológica sobre geometry para aprovechar el índice GIST.
+    IF NOT EXISTS (
+        SELECT 1
+        FROM zonas_operacion z
+        WHERE z.activa = TRUE
+          AND ST_Contains(z.poligono, NEW.ubicacion_fin)
+    ) THEN
+        RAISE EXCEPTION 'Error: No se puede finalizar el viaje fuera del área de operación habilitada.';
+    END IF;
+
+    SELECT e.ubicacion INTO v_ubicacion_estacion
+    FROM estaciones e
+    WHERE e.id_estacion = NEW.id_destino;
+
+    IF v_ubicacion_estacion IS NULL THEN
+        RAISE EXCEPTION 'Error: La estación de destino % no tiene ubicación registrada.', NEW.id_destino;
+    END IF;
+
+    -- Anclaje virtual: metros reales mediante geography.
+    IF NOT ST_DWithin(v_ubicacion_estacion::geography, NEW.ubicacion_fin::geography, 30.0) THEN
+        RAISE EXCEPTION 'Error: El vehículo se encuentra a % metros de la estación de destino (máximo permitido: 30 m para anclaje virtual).',
+            ROUND(ST_Distance(v_ubicacion_estacion::geography, NEW.ubicacion_fin::geography)::NUMERIC, 1);
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trigger_validar_fin_viaje_espacial
+BEFORE UPDATE ON viajes
+FOR EACH ROW
+WHEN (OLD.estado_viaje = 'Activo' AND NEW.estado_viaje = 'Finalizado')
+EXECUTE FUNCTION validar_fin_viaje_espacial();
+
+-- Procedimiento: finalizar_viaje ahora recibe la trayectoria GPS (GeoJSON LineString, opcional),
+-- calcula la distancia real en metros y la guarda junto al cobro en una sola transacción.
+-- Se elimina la firma anterior para evitar una sobrecarga ambigua.
+DROP PROCEDURE IF EXISTS finalizar_viaje(BIGINT, BIGINT);
+
+CREATE OR REPLACE PROCEDURE finalizar_viaje(
+    p_id_viaje BIGINT,
+    p_id_estacion_destino BIGINT,
+    p_trayectoria_geojson TEXT DEFAULT NULL
+)
+LANGUAGE plpgsql AS $$
+DECLARE
+    var_minutos_uso INT;
+    var_id_usuario BIGINT;
+    var_id_vehiculo BIGINT;
+    var_id_tarifa BIGINT;
+    var_id_origen BIGINT;
+    var_fecha_inicio TIMESTAMP;
+    var_fecha_fin TIMESTAMP := NOW();
+    var_valor_desbloqueo DECIMAL(10,2);
+    var_valor_minuto DECIMAL(10,2);
+    var_costo_final DECIMAL(12,2);
+    var_id_billetera BIGINT;
+    var_capacidad_destino INT;
+    var_ocupacion_destino BIGINT;
+    var_trayectoria GEOMETRY;
+    var_ubicacion_fin GEOMETRY;
+    var_distancia_metros DECIMAL(10,2);
+BEGIN
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'Error: finalizar_viaje solo admite el nivel de aislamiento READ COMMITTED.';
+    END IF;
+
+    -- Estación de destino (se bloquea primero, igual que el backend, para evitar interbloqueos).
+    -- FOR NO KEY UPDATE es compatible con el FOR KEY SHARE que toma la FK al iniciar un viaje.
+    SELECT capacidad INTO var_capacidad_destino
+    FROM estaciones
+    WHERE id_estacion = p_id_estacion_destino AND estacion_activa = TRUE
+    FOR NO KEY UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Error: La estación de destino % no existe o está inactiva.', p_id_estacion_destino;
+    END IF;
+
+    -- Viaje activo.
+    SELECT fecha_inicio, id_usuario, id_vehiculo, id_tarifa, id_origen
+    INTO var_fecha_inicio, var_id_usuario, var_id_vehiculo, var_id_tarifa, var_id_origen
+    FROM viajes
+    WHERE id_viaje = p_id_viaje AND estado_viaje = 'Activo'
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Error: El viaje % no existe o ya está Finalizado.', p_id_viaje;
+    END IF;
+
+    -- Cupo de la estación de destino.
+    SELECT COUNT(*) INTO var_ocupacion_destino
+    FROM vehiculos
+    WHERE id_estacion = p_id_estacion_destino;
+
+    IF var_ocupacion_destino + 1 > var_capacidad_destino THEN
+        RAISE EXCEPTION 'Error: La estación de destino % está llena (ocupación: %, capacidad: %).',
+            p_id_estacion_destino, var_ocupacion_destino, var_capacidad_destino;
+    END IF;
+
+    -- Trayectoria GPS: GeoJSON recibido o, por retrocompatibilidad, línea recta origen-destino.
+    IF p_trayectoria_geojson IS NOT NULL THEN
+        BEGIN
+            var_trayectoria := ST_SetSRID(ST_GeomFromGeoJSON(p_trayectoria_geojson), 4326);
+        EXCEPTION WHEN OTHERS THEN
+            RAISE EXCEPTION 'Error: La trayectoria GeoJSON no es válida.';
+        END;
+
+        IF var_trayectoria IS NULL OR ST_GeometryType(var_trayectoria) <> 'ST_LineString' THEN
+            RAISE EXCEPTION 'Error: La trayectoria debe ser un GeoJSON de tipo LineString.';
+        END IF;
+        IF ST_NDims(var_trayectoria) <> 2 THEN
+            RAISE EXCEPTION 'Error: La trayectoria debe ser una línea 2D (longitud, latitud).';
+        END IF;
+        IF ST_NPoints(var_trayectoria) < 2 OR NOT ST_IsValid(var_trayectoria) THEN
+            RAISE EXCEPTION 'Error: La trayectoria debe ser una línea válida con al menos 2 puntos distintos.';
+        END IF;
+    ELSE
+        SELECT ST_MakeLine(eo.ubicacion, ed.ubicacion) INTO var_trayectoria
+        FROM estaciones eo, estaciones ed
+        WHERE eo.id_estacion = var_id_origen
+          AND ed.id_estacion = p_id_estacion_destino;
+
+        IF var_trayectoria IS NULL THEN
+            RAISE EXCEPTION 'Error: No se pudo determinar la trayectoria del viaje %.', p_id_viaje;
+        END IF;
+    END IF;
+
+    var_ubicacion_fin := ST_EndPoint(var_trayectoria);
+
+    -- Distancia real recorrida en metros (geography).
+    var_distancia_metros := ROUND(ST_Length(var_trayectoria::geography)::NUMERIC, 2);
+
+    -- Minutos de uso (mínimo 1).
+    var_minutos_uso := GREATEST(1, CEIL(EXTRACT(EPOCH FROM (var_fecha_fin - var_fecha_inicio)) / 60.0))::INT;
+
+    -- Tarifa del viaje.
+    SELECT valor_desbloqueo, valor_minuto
+    INTO var_valor_desbloqueo, var_valor_minuto
+    FROM tarifas
+    WHERE id_tarifa = var_id_tarifa;
+
+    var_costo_final := var_valor_desbloqueo + (var_minutos_uso * var_valor_minuto);
+
+    -- Cierre del viaje: dispara trigger_validar_fin_viaje_espacial y trigger_detectar_zonas_velocidad_reducida.
+    UPDATE viajes
+    SET fecha_fin = var_fecha_fin,
+        minutos_viaje = var_minutos_uso,
+        costo = var_costo_final,
+        id_destino = p_id_estacion_destino,
+        trayectoria = var_trayectoria,
+        ubicacion_fin = var_ubicacion_fin,
+        distancia_metros = var_distancia_metros,
+        estado_viaje = 'Finalizado'
+    WHERE id_viaje = p_id_viaje;
+
+    -- Cobro en la billetera y movimiento.
+    UPDATE billeteras
+    SET saldo = saldo - var_costo_final
+    WHERE id_usuario = var_id_usuario
+    RETURNING id_billetera INTO var_id_billetera;
+
+    INSERT INTO movimientos_billeteras (id_billetera, id_viaje, tipo_movimiento, monto, fecha_movimiento)
+    VALUES (var_id_billetera, p_id_viaje, 'Cobro_viaje', var_costo_final, var_fecha_fin);
+
+    -- Vehículo anclado en el destino.
+    UPDATE vehiculos
+    SET id_estacion = p_id_estacion_destino,
+        estado_vehiculo = 'Disponible'
+    WHERE id_vehiculo = var_id_vehiculo;
+END;
+$$;
+
+-- Trigger 2. Registra una advertencia por cada zona de velocidad reducida que intersecta la trayectoria.
+CREATE OR REPLACE FUNCTION detectar_zonas_velocidad_reducida()
+RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO advertencias_usuarios (id_usuario, id_viaje, id_zona_velocidad, mensaje, fecha_advertencia)
+    SELECT NEW.id_usuario,
+           NEW.id_viaje,
+           z.id_zona_velocidad,
+           format('Advertencia: Tu trayectoria atravesó la zona de velocidad reducida "%s" (%s, máximo %s km/h).',
+                  z.nombre_zona, z.tipo_zona, z.velocidad_maxima_kmh),
+           COALESCE(NEW.fecha_fin, NOW())
+    FROM zonas_velocidad_reducida z
+    WHERE z.activa = TRUE
+      AND ST_Intersects(NEW.trayectoria, z.poligono)
+    ON CONFLICT (id_viaje, id_zona_velocidad) DO NOTHING;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trigger_detectar_zonas_velocidad_reducida
+AFTER UPDATE ON viajes
+FOR EACH ROW
+WHEN (OLD.estado_viaje = 'Activo' AND NEW.estado_viaje = 'Finalizado' AND NEW.trayectoria IS NOT NULL)
+EXECUTE FUNCTION detectar_zonas_velocidad_reducida();
+-- === Fin [BE-2] Zhino ===
+
 -- === [BE-3] El Inferencial ===
 
 CREATE OR REPLACE FUNCTION fn_sugerir_origen_rebalanceo(
@@ -866,9 +1089,6 @@ SELECT cron.schedule(
     $$SELECT fn_refrescar_corredores_mayor_uso();$$
 );
 
--- Al integrar los datos semilla de BE-1, ejecutar el refresco al final de la carga:
--- SELECT fn_refrescar_corredores_mayor_uso();
-
 -- Datos de prueba
 
 BEGIN;
@@ -936,7 +1156,14 @@ VALUES
     (13, 2, 2, 'SCOOT-005', 55, '2026-10-01 09:00:00', 'Disponible'),
     (14, 2, NULL, 'SCOOT-006', 80, '2026-10-01 09:00:00', 'En uso'),
     (15, 2, 2, 'SCOOT-007', 100, '2026-10-01 09:00:00', 'Disponible'),
-    (16, 2, 6, 'SCOOT-008', 95, '2026-10-01 09:00:00', 'Disponible');
+    (16, 2, 6, 'SCOOT-008', 95, '2026-10-01 09:00:00', 'Disponible'),
+    -- Vehículos adicionales para habilitar rebalanceo inteligente con cantidad >= 2 (conservando >= 1 disponible).
+    (17, 1, 4, 'BICI-009', NULL, '2026-10-02 08:00:00', 'Disponible'),
+    (18, 1, 4, 'BICI-010', NULL, '2026-10-02 08:05:00', 'Disponible'),
+    (19, 2, 4, 'SCOOT-009', 88, '2026-10-02 09:00:00', 'Disponible'),
+    (20, 2, 4, 'SCOOT-010', 92, '2026-10-02 09:05:00', 'Disponible'),
+    (21, 2, 5, 'SCOOT-011', 84, '2026-10-02 09:10:00', 'Disponible'),
+    (22, 1, 1, 'BICI-011', NULL, '2026-10-02 08:10:00', 'Disponible');
 
 INSERT INTO ordenes_rebalanceo
     (id_orden, id_estacion_origen, id_estacion_destino, id_operador, cantidad_vehiculos, fecha_orden, estado_orden)
@@ -969,20 +1196,37 @@ VALUES
 
 INSERT INTO viajes
     (id_viaje, id_usuario, id_vehiculo, id_origen, id_destino, id_tarifa,
-     fecha_inicio, fecha_fin, minutos_viaje, costo, estado_viaje)
+     fecha_inicio, fecha_fin, minutos_viaje, costo, estado_viaje, trayectoria)
 VALUES
-    (1, 3, 1, 1, 2, 1, '2026-10-15 09:00:00', '2026-10-15 09:15:00', 15, 1500.00, 'Finalizado'),
-    (2, 4, 9, 3, 4, 2, '2026-10-15 10:00:00', '2026-10-15 10:10:00', 10, 2000.00, 'Finalizado'),
-    (3, 5, 2, 2, 3, 1, '2026-10-16 09:00:00', '2026-10-16 09:20:00', 20, 2000.00, 'Finalizado'),
-    (4, 6, 10, 4, 5, 2, '2026-10-16 10:00:00', '2026-10-16 10:08:00', 8, 1700.00, 'Finalizado'),
-    (5, 7, 3, 1, 6, 3, '2026-10-17 09:00:00', '2026-10-17 09:12:00', 12, 1440.00, 'Finalizado'),
-    (6, 8, 11, 2, 1, 4, '2026-10-17 10:00:00', '2026-10-17 10:15:00', 15, 3300.00, 'Finalizado'),
-    (7, 9, 4, 3, 2, 3, '2026-10-18 09:00:00', '2026-10-18 09:07:00', 7, 840.00, 'Finalizado'),
-    (8, 10, 12, 5, 3, 4, '2026-10-18 10:00:00', '2026-10-18 10:25:00', 25, 5100.00, 'Finalizado'),
-    (9, 3, 5, 4, 1, 3, '2026-10-19 08:00:00', '2026-10-19 08:05:00', 5, 600.00, 'Finalizado'),
-    (10, 4, 13, 6, 2, 4, '2026-10-19 08:30:00', '2026-10-19 08:48:00', 18, 3840.00, 'Finalizado'),
-    (11, 5, 6, 1, NULL, 3, '2026-10-19 09:00:00', NULL, NULL, NULL, 'Activo'),
-    (12, 6, 14, 4, NULL, 4, '2026-10-19 09:10:00', NULL, NULL, NULL, 'Activo');
+    (1, 3, 1, 1, 2, 1, '2026-10-15 09:00:00', '2026-10-15 09:15:00', 15, 1500.00, 'Finalizado',
+     ST_GeomFromText('LINESTRING(-70.6506 -33.4372, -70.6508 -33.4400, -70.6518 -33.4430)', 4326)),
+    (2, 4, 9, 3, 4, 2, '2026-10-15 10:00:00', '2026-10-15 10:10:00', 10, 2000.00, 'Finalizado',
+     ST_GeomFromText('LINESTRING(-70.6432 -33.4348, -70.6388 -33.4358, -70.6344 -33.4371)', 4326)),
+    (3, 5, 2, 2, 3, 1, '2026-10-16 09:00:00', '2026-10-16 09:20:00', 20, 2000.00, 'Finalizado',
+     ST_GeomFromText('LINESTRING(-70.6518 -33.4430, -70.6470 -33.4400, -70.6448 -33.4368, -70.6432 -33.4348)', 4326)),
+    (4, 6, 10, 4, 5, 2, '2026-10-16 10:00:00', '2026-10-16 10:08:00', 8, 1700.00, 'Finalizado',
+     ST_GeomFromText('LINESTRING(-70.6344 -33.4371, -70.6275 -33.4310, -70.6195 -33.4255, -70.6095 -33.4207)', 4326)),
+    (5, 7, 3, 1, 6, 3, '2026-10-17 09:00:00', '2026-10-17 09:12:00', 12, 1440.00, 'Finalizado',
+     ST_GeomFromText('LINESTRING(-70.6506 -33.4372, -70.6460 -33.4395, -70.6395 -33.4415, -70.6315 -33.4427)', 4326)),
+    (6, 8, 11, 2, 1, 4, '2026-10-17 10:00:00', '2026-10-17 10:15:00', 15, 3300.00, 'Finalizado',
+     ST_GeomFromText('LINESTRING(-70.6518 -33.4430, -70.6510 -33.4402, -70.6506 -33.4372)', 4326)),
+    (7, 9, 4, 3, 2, 3, '2026-10-18 09:00:00', '2026-10-18 09:07:00', 7, 840.00, 'Finalizado',
+     ST_GeomFromText('LINESTRING(-70.6432 -33.4348, -70.6462 -33.4385, -70.6495 -33.4415, -70.6518 -33.4430)', 4326)),
+    (8, 10, 12, 5, 3, 4, '2026-10-18 10:00:00', '2026-10-18 10:25:00', 25, 5100.00, 'Finalizado',
+     ST_GeomFromText('LINESTRING(-70.6095 -33.4207, -70.6200 -33.4260, -70.6330 -33.4325, -70.6432 -33.4348)', 4326)),
+    (9, 3, 5, 4, 1, 3, '2026-10-19 08:00:00', '2026-10-19 08:05:00', 5, 600.00, 'Finalizado',
+     ST_GeomFromText('LINESTRING(-70.6344 -33.4371, -70.6395 -33.4355, -70.6455 -33.4358, -70.6506 -33.4372)', 4326)),
+    (10, 4, 13, 6, 2, 4, '2026-10-19 08:30:00', '2026-10-19 08:48:00', 18, 3840.00, 'Finalizado',
+     ST_GeomFromText('LINESTRING(-70.6315 -33.4427, -70.6390 -33.4429, -70.6455 -33.4430, -70.6518 -33.4430)', 4326)),
+    (11, 5, 6, 1, NULL, 3, NOW() - INTERVAL '15 minutes', NULL, NULL, NULL, 'Activo', NULL),
+    (12, 6, 14, 4, NULL, 4, NOW() - INTERVAL '10 minutes', NULL, NULL, NULL, 'Activo', NULL);
+
+-- Calcular punto final y distancia real en metros (geography) para los viajes finalizados semilla.
+UPDATE viajes
+SET ubicacion_fin = ST_EndPoint(trayectoria),
+    distancia_metros = ROUND(ST_Length(trayectoria::geography)::NUMERIC, 2)
+WHERE estado_viaje = 'Finalizado'
+  AND trayectoria IS NOT NULL;
 
 INSERT INTO movimientos_billeteras
     (id_movimiento, id_billetera, id_viaje, tipo_movimiento, monto, fecha_movimiento)
@@ -1007,6 +1251,55 @@ VALUES
     (18, 2, 10, 'Cobro_viaje', 3840.00, '2026-10-19 08:48:00'),
     (19, 8, NULL, 'Ajuste', 1000.00, '2026-10-19 10:05:00');
 
+-- === [BE-1] Datos semilla geoespaciales (Santiago y Providencia, SRID 4326 [lon, lat]) ===
+
+INSERT INTO zonas_operacion (id_zona, nombre_zona, descripcion, poligono, activa) VALUES
+    (1, 'Santiago Centro - Providencia',
+     'Polígono principal de operación habilitado que cubre las 6 estaciones actuales de Bici & Scoot.',
+     ST_GeomFromText('POLYGON((-70.6650 -33.4550, -70.5950 -33.4550, -70.5950 -33.4100, -70.6650 -33.4100, -70.6650 -33.4550))', 4326),
+     TRUE);
+
+-- Polígonos convexos para que el centroide promedio del anillo siempre caiga dentro de la zona.
+INSERT INTO zonas_velocidad_reducida (id_zona_velocidad, nombre_zona, tipo_zona, velocidad_maxima_kmh, poligono, activa) VALUES
+    (1, 'Parque Forestal', 'Parque', 12,
+     ST_GeomFromText('POLYGON((-70.6480 -33.4368, -70.6360 -33.4368, -70.6360 -33.4328, -70.6480 -33.4328, -70.6480 -33.4368))', 4326),
+     TRUE),
+    (2, 'Parque Bustamante', 'Parque', 12,
+     ST_GeomFromText('POLYGON((-70.6345 -33.4460, -70.6295 -33.4460, -70.6295 -33.4395, -70.6345 -33.4395, -70.6345 -33.4460))', 4326),
+     TRUE),
+    (3, 'Paseo Ahumada - Plaza de Armas', 'Paseo peatonal', 10,
+     ST_GeomFromText('POLYGON((-70.6525 -33.4410, -70.6490 -33.4410, -70.6490 -33.4355, -70.6525 -33.4355, -70.6525 -33.4410))', 4326),
+     TRUE);
+
+INSERT INTO sectores_ciudad (id_sector, nombre_sector, comuna, poligono) VALUES
+    (1, 'Centro Histórico', 'Santiago',
+     ST_GeomFromText('POLYGON((-70.6650 -33.4400, -70.6470 -33.4400, -70.6470 -33.4100, -70.6650 -33.4100, -70.6650 -33.4400))', 4326)),
+    (2, 'Alameda - U. de Chile', 'Santiago',
+     ST_GeomFromText('POLYGON((-70.6650 -33.4550, -70.6470 -33.4550, -70.6470 -33.4400, -70.6650 -33.4400, -70.6650 -33.4550))', 4326)),
+    (3, 'Parque Forestal - Lastarria', 'Santiago',
+     ST_GeomFromText('POLYGON((-70.6470 -33.4550, -70.6360 -33.4550, -70.6360 -33.4100, -70.6470 -33.4100, -70.6470 -33.4550))', 4326)),
+    (4, 'Baquedano - Bustamante', 'Providencia',
+     ST_GeomFromText('POLYGON((-70.6360 -33.4550, -70.6220 -33.4550, -70.6220 -33.4100, -70.6360 -33.4100, -70.6360 -33.4550))', 4326)),
+    (5, 'Providencia - Los Leones', 'Providencia',
+     ST_GeomFromText('POLYGON((-70.6220 -33.4550, -70.5950 -33.4550, -70.5950 -33.4100, -70.6220 -33.4100, -70.6220 -33.4550))', 4326));
+
+-- Advertencias iniciales consistentes con las trayectorias semilla que intersectan zonas de velocidad reducida.
+INSERT INTO advertencias_usuarios (id_usuario, id_viaje, id_zona_velocidad, mensaje, fecha_advertencia)
+SELECT
+    v.id_usuario,
+    v.id_viaje,
+    z.id_zona_velocidad,
+    format('Advertencia: Tu trayectoria atravesó la zona de velocidad reducida "%s" (%s, máximo %s km/h).',
+           z.nombre_zona, z.tipo_zona, z.velocidad_maxima_kmh),
+    COALESCE(v.fecha_fin, NOW())
+FROM viajes v
+JOIN zonas_velocidad_reducida z
+  ON z.activa = TRUE
+ AND ST_Intersects(v.trayectoria, z.poligono)
+WHERE v.estado_viaje = 'Finalizado'
+  AND v.trayectoria IS NOT NULL
+ON CONFLICT (id_viaje, id_zona_velocidad) DO NOTHING;
+
 SELECT setval(pg_get_serial_sequence('roles', 'id_rol'), MAX(id_rol)) FROM roles;
 SELECT setval(pg_get_serial_sequence('usuarios', 'id_usuario'), MAX(id_usuario)) FROM usuarios;
 SELECT setval(pg_get_serial_sequence('billeteras', 'id_billetera'), MAX(id_billetera)) FROM billeteras;
@@ -1018,8 +1311,13 @@ SELECT setval(pg_get_serial_sequence('auditorias_vehiculos', 'id_auditoria'), MA
 SELECT setval(pg_get_serial_sequence('tarifas', 'id_tarifa'), MAX(id_tarifa)) FROM tarifas;
 SELECT setval(pg_get_serial_sequence('viajes', 'id_viaje'), MAX(id_viaje)) FROM viajes;
 SELECT setval(pg_get_serial_sequence('movimientos_billeteras', 'id_movimiento'), MAX(id_movimiento)) FROM movimientos_billeteras;
+SELECT setval(pg_get_serial_sequence('zonas_operacion', 'id_zona'), MAX(id_zona)) FROM zonas_operacion;
+SELECT setval(pg_get_serial_sequence('zonas_velocidad_reducida', 'id_zona_velocidad'), MAX(id_zona_velocidad)) FROM zonas_velocidad_reducida;
+SELECT setval(pg_get_serial_sequence('advertencias_usuarios', 'id_advertencia'), MAX(id_advertencia)) FROM advertencias_usuarios;
+SELECT setval(pg_get_serial_sequence('sectores_ciudad', 'id_sector'), MAX(id_sector)) FROM sectores_ciudad;
 
 -- Refresco de la vista materializada con los viajes cargados.
 REFRESH MATERIALIZED VIEW CONCURRENTLY mv_demanda_estacion_horaria;
+SELECT fn_refrescar_corredores_mayor_uso();
 
 COMMIT;

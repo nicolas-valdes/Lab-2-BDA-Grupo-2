@@ -2,6 +2,7 @@ package cl.usach.bda.backend.controller;
 
 import cl.usach.bda.backend.dto.DisponibilidadEstacionDTO;
 import cl.usach.bda.backend.dto.EstacionDetalleDTO;
+import cl.usach.bda.backend.dto.GeoJsonFeatureCollectionDTO;
 import cl.usach.bda.backend.dto.VehiculoDisponibleDTO;
 import cl.usach.bda.backend.entities.EstacionEntity;
 import cl.usach.bda.backend.service.EstacionService;
@@ -40,7 +41,12 @@ public class EstacionController {
     @GetMapping("/{id}/vehiculos-disponibles")
     public ResponseEntity<List<VehiculoDisponibleDTO>> listarVehiculosDisponibles(@PathVariable("id") Long id) {
         return ResponseEntity.ok(estacionService.listarVehiculosDisponibles(id));
-    }    
+    }
+
+    @GetMapping("/geojson")
+    public GeoJsonFeatureCollectionDTO obtenerEstacionesGeoJson() {          
+        return estacionService.obtenerEstacionesGeoJson();
+    }
 
     @PostMapping
     public ResponseEntity<EstacionEntity> crear(@RequestBody EstacionEntity estacion) {
