@@ -9,6 +9,7 @@ import PeopleIcon from '@mui/icons-material/People';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import CategoryIcon from '@mui/icons-material/Category';
 import BadgeIcon from '@mui/icons-material/Badge';
+import LayersIcon from '@mui/icons-material/Layers';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 
 export const DRAWER_WIDTH = 240;
@@ -18,6 +19,7 @@ export const MENU_BY_ROLE = {
     { label: 'Flota', path: '/operador/flota', icon: DirectionsBikeIcon },
     { label: 'Estaciones', path: '/operador/estaciones', icon: PlaceIcon },
     { label: 'Rebalanceo', path: '/operador/rebalanceo', icon: SwapHorizIcon },
+    { label: 'Corredores', path: '/operador/corredores', icon: LayersIcon },
     { label: 'Auditoría', path: '/operador/auditoria', icon: HistoryIcon },
     { label: 'Demanda', path: '/operador/demanda', icon: InsightsIcon },
     { label: 'Tarifas', path: '/operador/tarifas', icon: PriceChangeIcon },
