@@ -40,6 +40,8 @@ const ESTILO_CORREDOR_DEFECTO = {
   fillOpacity: 0.25,
 };
 
+const MARCADORES_VACIOS = [];
+
 function normalizarLatLng(valor) {
   if (!valor) {
     return null;
@@ -176,7 +178,7 @@ export default function MapaGeoespacial({
   capasGeoJson = {},
   trayectoria = null,
   marcadorSeleccion = null,
-  marcadores = [],
+  marcadores = MARCADORES_VACIOS,
   radioAnclaje = null,
   onClickMapa,
   estiloSector,
@@ -188,7 +190,6 @@ export default function MapaGeoespacial({
   const gruposRef = useRef(null);
 
   const onClickMapaRef = useRef(onClickMapa);
-  const estiloSectorRef = useRef(estiloSector);
   const renderPopupEstacionRef = useRef(renderPopupEstacion);
   const renderPopupSectorRef = useRef(renderPopupSector);
 
@@ -201,6 +202,7 @@ export default function MapaGeoespacial({
 
   const capas = capasGeoJson ?? {};
   const { estaciones, areasOperacion, zonasVelocidadReducida, corredores } = capas;
+  const modoTrazado = Boolean(onClickMapa);
 
   const posicionSeleccion = normalizarLatLng(marcadorSeleccion);
   const marcadorLat = posicionSeleccion?.[0] ?? null;
@@ -215,15 +217,11 @@ export default function MapaGeoespacial({
       ? radioMetrosNumero
       : null;
 
-  const tieneTrayectoria = obtenerPuntosTrayectoria(trayectoria).length >= 2;
+  const tieneTrayectoria = obtenerPuntosTrayectoria(trayectoria).length > 0;
 
   useEffect(() => {
     onClickMapaRef.current = onClickMapa;
   }, [onClickMapa]);
-
-  useEffect(() => {
-    estiloSectorRef.current = estiloSector;
-  }, [estiloSector]);
 
   useEffect(() => {
     renderPopupEstacionRef.current = renderPopupEstacion;
@@ -322,9 +320,20 @@ export default function MapaGeoespacial({
     }
 
     L.geoJSON(areasOperacion, {
-      style: ESTILO_AREA_OPERACION,
+      filter: (feature) => feature?.properties?.activa !== false,
+      style: {
+        ...ESTILO_AREA_OPERACION,
+        interactive: !modoTrazado,
+      },
       onEachFeature: (feature, layer) => {
+        if (modoTrazado) {
+          return;
+        }
+
         const propiedades = feature?.properties ?? {};
+        layer.bindTooltip(propiedades.nombreZona ?? 'Área de operación', {
+          sticky: true,
+        });
         layer.bindPopup(
           crearPopupElemento(propiedades.nombreZona ?? 'Área de operación', [
             ['Descripción', propiedades.descripcion],
@@ -332,7 +341,7 @@ export default function MapaGeoespacial({
         );
       },
     }).addTo(grupo);
-  }, [areasOperacion]);
+  }, [areasOperacion, modoTrazado]);
 
   useEffect(() => {
     const grupo = gruposRef.current?.zonasVelocidadReducida;
@@ -348,11 +357,23 @@ export default function MapaGeoespacial({
     }
 
     L.geoJSON(zonasVelocidadReducida, {
-      style: ESTILO_ZONA_REDUCIDA,
+      filter: (feature) => feature?.properties?.activa !== false,
+      style: {
+        ...ESTILO_ZONA_REDUCIDA,
+        interactive: !modoTrazado,
+      },
       onEachFeature: (feature, layer) => {
+        if (modoTrazado) {
+          return;
+        }
+
         const propiedades = feature?.properties ?? {};
         const velocidad = valorTexto(propiedades.velocidadMaximaKmh);
 
+        layer.bindTooltip(
+          propiedades.nombreZona ?? 'Zona de velocidad reducida',
+          { sticky: true },
+        );
         layer.bindPopup(
           crearPopupElemento(
             propiedades.nombreZona ?? 'Zona de velocidad reducida',
@@ -367,7 +388,7 @@ export default function MapaGeoespacial({
         );
       },
     }).addTo(grupo);
-  }, [zonasVelocidadReducida]);
+  }, [zonasVelocidadReducida, modoTrazado]);
 
   useEffect(() => {
     const grupo = gruposRef.current?.corredores;
@@ -384,10 +405,22 @@ export default function MapaGeoespacial({
 
     L.geoJSON(corredores, {
       style: (feature) => {
-        const estiloPersonalizado = estiloSectorRef.current?.(feature);
-        return estiloPersonalizado ?? ESTILO_CORREDOR_DEFECTO;
+        const estiloPersonalizado = estiloSector?.(feature);
+        return {
+          ...(estiloPersonalizado ?? ESTILO_CORREDOR_DEFECTO),
+          interactive: !modoTrazado,
+        };
       },
       onEachFeature: (feature, layer) => {
+        if (modoTrazado) {
+          return;
+        }
+
+        const propiedades = feature?.properties ?? {};
+        layer.bindTooltip(propiedades.nombreSector ?? 'Corredor de mayor uso', {
+          sticky: true,
+        });
+
         const render = renderPopupSectorRef.current;
         const contenido = render
           ? render(feature)
@@ -398,7 +431,7 @@ export default function MapaGeoespacial({
         }
       },
     }).addTo(grupo);
-  }, [corredores]);
+  }, [corredores, estiloSector, modoTrazado]);
 
   useEffect(() => {
     const grupo = gruposRef.current?.trayectoria;
@@ -411,7 +444,24 @@ export default function MapaGeoespacial({
 
     const puntos = obtenerPuntosTrayectoria(trayectoria);
 
-    if (puntos.length < 2) {
+    if (puntos.length === 0) {
+      return;
+    }
+
+    if (puntos.length === 1) {
+      const puntoUnico = L.circleMarker(puntos[0], {
+        radius: 6,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: COLOR_PRIMARIO,
+        fillOpacity: 1,
+      });
+      puntoUnico.bindTooltip('Punto de ruta', {
+        direction: 'top',
+        offset: [0, -8],
+      });
+      puntoUnico.addTo(grupo);
+      puntoUnico.bringToFront?.();
       return;
     }
 
@@ -421,6 +471,45 @@ export default function MapaGeoespacial({
       opacity: 0.85,
       lineJoin: 'round',
     }).addTo(grupo);
+
+    if (puntos.length <= 25) {
+      puntos.slice(1, -1).forEach((punto) => {
+        L.circleMarker(punto, {
+          radius: 2.5,
+          color: '#ffffff',
+          weight: 1,
+          fillColor: '#ffffff',
+          fillOpacity: 0.9,
+        }).addTo(grupo);
+      });
+    }
+
+    const inicio = L.circleMarker(puntos[0], {
+      radius: 5,
+      color: '#ffffff',
+      weight: 2,
+      fillColor: COLOR_PRIMARIO,
+      fillOpacity: 1,
+    });
+    inicio.bindTooltip('Inicio de ruta', {
+      direction: 'top',
+      offset: [0, -8],
+    });
+    inicio.addTo(grupo);
+
+    const fin = L.circleMarker(puntos[puntos.length - 1], {
+      radius: 5,
+      color: '#ffffff',
+      weight: 2,
+      fillColor: COLOR_SECUNDARIO,
+      fillOpacity: 1,
+    });
+    fin.bindTooltip('Fin de ruta', {
+      direction: 'top',
+      offset: [0, -8],
+    });
+    fin.addTo(grupo);
+    fin.bringToFront?.();
   }, [trayectoria]);
 
   useEffect(() => {
@@ -443,13 +532,16 @@ export default function MapaGeoespacial({
       fillColor: COLOR_RADIO,
       fillOpacity: 0.12,
       dashArray: '4 4',
+      interactive: !modoTrazado,
     });
 
-    circulo.bindTooltip(`Radio de anclaje (${radioMetros} m)`, {
-      sticky: true,
-    });
+    if (!modoTrazado) {
+      circulo.bindTooltip(`Radio de anclaje (${radioMetros} m)`, {
+        sticky: true,
+      });
+    }
     circulo.addTo(grupo);
-  }, [radioLat, radioLng, radioMetros]);
+  }, [radioLat, radioLng, radioMetros, modoTrazado]);
 
   useEffect(() => {
     const grupo = gruposRef.current?.estaciones;
@@ -465,6 +557,7 @@ export default function MapaGeoespacial({
     }
 
     L.geoJSON(estaciones, {
+      filter: (feature) => feature?.properties?.estacionActiva !== false,
       pointToLayer: (feature, latlng) =>
         L.circleMarker(latlng, {
           radius: 7,
@@ -474,6 +567,14 @@ export default function MapaGeoespacial({
           fillOpacity: 0.95,
         }),
       onEachFeature: (feature, layer) => {
+        layer.bindTooltip(
+          feature?.properties?.nombreEstacion ?? 'Estación',
+          {
+            direction: 'top',
+            offset: [0, -6],
+          },
+        );
+
         const render = renderPopupEstacionRef.current;
         const contenido = render
           ? render(feature)
@@ -555,26 +656,52 @@ export default function MapaGeoespacial({
     marcador.bringToFront?.();
   }, [marcadorLat, marcadorLng]);
 
-  const itemsLeyenda = [
-    {
+  const tieneAreasOperacion =
+    Array.isArray(areasOperacion?.features) &&
+    areasOperacion.features.some(
+      (feature) => feature?.properties?.activa !== false,
+    );
+  const tieneZonasVelocidad =
+    Array.isArray(zonasVelocidadReducida?.features) &&
+    zonasVelocidadReducida.features.some(
+      (feature) => feature?.properties?.activa !== false,
+    );
+  const tieneEstaciones =
+    Array.isArray(estaciones?.features) &&
+    estaciones.features.some(
+      (feature) => feature?.properties?.estacionActiva !== false,
+    );
+  const tieneCorredores =
+    Array.isArray(corredores?.features) && corredores.features.length > 0;
+
+  const itemsLeyenda = [];
+
+  if (tieneAreasOperacion) {
+    itemsLeyenda.push({
       etiqueta: 'Área de operación',
       fondo: 'rgba(15, 118, 110, 0.12)',
       borde: `2px solid ${COLOR_PRIMARIO}`,
       forma: 'cuadrado',
-    },
-    {
+    });
+  }
+
+  if (tieneZonasVelocidad) {
+    itemsLeyenda.push({
       etiqueta: 'Zona de velocidad reducida',
       fondo: 'rgba(245, 158, 11, 0.3)',
       borde: `2px solid ${COLOR_SECUNDARIO}`,
       forma: 'cuadrado',
-    },
-    {
+    });
+  }
+
+  if (tieneEstaciones) {
+    itemsLeyenda.push({
       etiqueta: 'Estaciones',
       fondo: COLOR_PRIMARIO,
       borde: '2px solid #ffffff',
       forma: 'circulo',
-    },
-  ];
+    });
+  }
 
   if (radioMetros !== null) {
     itemsLeyenda.push({
@@ -594,7 +721,7 @@ export default function MapaGeoespacial({
     });
   }
 
-  if (corredores?.features?.length) {
+  if (tieneCorredores) {
     itemsLeyenda.push({
       etiqueta: 'Corredores de mayor uso',
       fondo: 'rgba(245, 158, 11, 0.25)',
@@ -649,7 +776,7 @@ export default function MapaGeoespacial({
           Leyenda
         </Button>
 
-        {mostrarLeyenda && (
+        {mostrarLeyenda && itemsLeyenda.length > 0 && (
           <Paper elevation={3} sx={{ p: 1.5, borderRadius: 2, minWidth: 190 }}>
             <Typography
               variant="caption"
