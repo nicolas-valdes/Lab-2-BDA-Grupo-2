@@ -28,6 +28,9 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
+import MapIcon from '@mui/icons-material/Map';
+import MapaGeoespacial from '../../components/mapa/MapaGeoespacial';
+import mapaService from '../../services/mapaService';
 import estacionService from '../../services/estacionService';
 import EstacionFormDialog from '../../components/operador/EstacionFormDialog';
 import { getErrorMessage } from '../../http-common';
@@ -253,15 +256,23 @@ export default function EstacionesPage() {
   const [pagina, setPagina] = useState(0);
   const [filasPorPagina, setFilasPorPagina] = useState(10);
 
+  const [capaMapa, setCapaMapa] = useState(null);
+  const [mostrarMapa, setMostrarMapa] = useState(true);
+
   const cargar = useCallback(async () => {
     setCargando(true);
     setError('');
     setAviso('');
 
-    const [resEstaciones, resDisponibilidad] = await Promise.allSettled([
+    const [resEstaciones, resDisponibilidad, resCapas] = await Promise.allSettled([
       estacionService.getAll(),
       estacionService.getDisponibilidad(),
+      mapaService.getCapas(),
     ]);
+
+    if(resCapas.status === 'fulfilled' && resCapas.value) {
+      setCapaMapa(resCapas.value);
+    }
 
     try {
       const disponibilidad =
@@ -557,6 +568,39 @@ export default function EstacionesPage() {
         <Alert severity="success" sx={{ mb: 2 }} onClose={() => setExito('')}>
         {exito}
       </Alert>)}
+      <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+        <Box
+          sx={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 2,
+            mb: mostrarMapa ? 2 : 0,
+          }}
+        >
+          <Box>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+              Mapa de estaciones y zonas
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              Estaciones activas, área de operación y zonas de velocidad reducida.
+            </Typography>
+          </Box>
+
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<MapIcon />}
+            onClick={() => setMostrarMapa((actual) => !actual)}
+          >
+            {mostrarMapa ? 'Ocultar mapa' : 'Ver mapa'}
+          </Button>
+        </Box>
+
+        {mostrarMapa && (
+          <MapaGeoespacial altura={340} capasGeoJson={capaMapa ?? {}} />
+        )}
+      </Paper>
 
       <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
         <Box
@@ -728,6 +772,7 @@ export default function EstacionesPage() {
       <EstacionFormDialog
         abierto={formAbierto}
         estacion={estacionEditando}
+        areasOperacion={capaMapa?.areasOperacion ?? null}
         onCerrar={cerrarFormulario}
         onGuardado={estacionGuardada}
       />

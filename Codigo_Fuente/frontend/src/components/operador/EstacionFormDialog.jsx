@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  Box,
   Button,
   Checkbox,
   Dialog,
@@ -9,8 +10,11 @@ import {
   DialogTitle,
   FormControlLabel,
   TextField,
+  Typography,
 } from '@mui/material';
+import MapaGeoespacial from '../mapa/MapaGeoespacial';
 import estacionService from '../../services/estacionService';
+import { CENTRO_SANTIAGO } from '../../utils/geo';
 import { getErrorMessage } from '../../http-common';
 
 const VALORES_INICIALES = {
@@ -25,6 +29,7 @@ const VALORES_INICIALES = {
 export default function EstacionFormDialog({
   abierto,
   estacion,
+  areasOperacion = null,
   onCerrar,
   onGuardado,
 }) {
@@ -40,11 +45,11 @@ export default function EstacionFormDialog({
       direccion: estacion?.direccion ?? '',
       latitud:
         estacion?.latitud !== null && estacion?.latitud !== undefined
-          ? String(estacion.latitud)
+          ? Number(estacion.latitud).toFixed(6)
           : '-33.450000',
       longitud:
         estacion?.longitud !== null && estacion?.longitud !== undefined
-          ? String(estacion.longitud)
+          ? Number(estacion.longitud).toFixed(6)
           : '-70.650000',
       capacidad:
         estacion?.capacidad !== null && estacion?.capacidad !== undefined
@@ -55,12 +60,55 @@ export default function EstacionFormDialog({
     setError('');
   }, [abierto, estacion]);
 
+  const centroInicial = useMemo(() => {
+    const lat = Number(estacion?.latitud);
+    const lng = Number(estacion?.longitud);
+    if (
+      estacion?.latitud !== null &&
+      estacion?.latitud !== undefined &&
+      estacion?.longitud !== null &&
+      estacion?.longitud !== undefined &&
+      Number.isFinite(lat) &&
+      Number.isFinite(lng)
+    ) {
+      return [lat, lng];
+    }
+    return CENTRO_SANTIAGO;
+  }, [estacion]);
+
+  const capasMapa = useMemo(
+    () => (areasOperacion ? { areasOperacion } : {}),
+    [areasOperacion],
+  );
+
+  const posicionMarcador = useMemo(() => {
+    const lat = Number(form.latitud);
+    const lng = Number(form.longitud);
+    if (
+      form.latitud === '' ||
+      form.longitud === '' ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng)
+    ) {
+      return null;
+    }
+    return [lat, lng];
+  }, [form.latitud, form.longitud]);
+
   const cambiar = (event) => {
     const { name, value, type, checked } = event.target;
 
     setForm((actual) => ({
       ...actual,
       [name]: type === 'checkbox' ? checked : value,
+    }));
+  };
+
+  const seleccionarEnMapa = ({ lat, lng }) => {
+    setForm((actual) => ({
+      ...actual,
+      latitud: lat.toFixed(6),
+      longitud: lng.toFixed(6),
     }));
   };
 
@@ -155,27 +203,56 @@ export default function EstacionFormDialog({
           sx={{ mt: 2 }}
         />
 
-        <TextField
-          fullWidth
-          type="number"
-          label="Latitud"
-          name="latitud"
-          value={form.latitud}
-          onChange={cambiar}
-          slotProps={{ htmlInput: { step: 'any' } }}
-          sx={{ mt: 2 }}
-        />
+        <Box sx={{ mt: 2 }}>
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ display: 'block', mb: 1 }}
+          >
+            Haz clic en el mapa para elegir la ubicación dentro del área de
+            operación (autocompleta latitud y longitud).
+          </Typography>
 
-        <TextField
-          fullWidth
-          type="number"
-          label="Longitud"
-          name="longitud"
-          value={form.longitud}
-          onChange={cambiar}
-          slotProps={{ htmlInput: { step: 'any' } }}
-          sx={{ mt: 2 }}
-        />
+          {abierto && (
+            <MapaGeoespacial
+              centro={centroInicial}
+              zoom={14}
+              altura={240}
+              capasGeoJson={capasMapa}
+              marcadorSeleccion={posicionMarcador}
+              onClickMapa={seleccionarEnMapa}
+            />
+          )}
+        </Box>
+
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 2,
+            mt: 2,
+          }}
+        >
+          <TextField
+            fullWidth
+            type="number"
+            label="Latitud"
+            name="latitud"
+            value={form.latitud}
+            onChange={cambiar}
+            slotProps={{ htmlInput: { step: 'any' } }}
+          />
+
+          <TextField
+            fullWidth
+            type="number"
+            label="Longitud"
+            name="longitud"
+            value={form.longitud}
+            onChange={cambiar}
+            slotProps={{ htmlInput: { step: 'any' } }}
+          />
+        </Box>
 
         <TextField
           fullWidth
