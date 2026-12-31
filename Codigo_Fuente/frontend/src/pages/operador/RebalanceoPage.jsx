@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import {
   Alert,
@@ -208,18 +208,30 @@ export default function RebalanceoPage() {
 
   const [paginaOrdenes, setPaginaOrdenes] = useState(0);
   const [filasOrdenes, setFilasOrdenes] = useState(10);
+  const montadoRef = useRef(true);
 
-  const cargar = useCallback(async () => {
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+    };
+  }, []);
+
+  const cargar = useCallback(async (signal) => {
     setCargando(true);
     setError('');
     setAviso('');
 
     const [resEstaciones, resDisponibilidad, resCapas] =
       await Promise.allSettled([
-        estacionService.getAll(),
+        estacionService.getAll(signal),
         estacionService.getDisponibilidad(),
-        mapaService.getCapas(),
+        mapaService.getCapas(signal),
       ]);
+
+    if (!montadoRef.current || signal?.aborted) {
+      return;
+    }
 
     if (resCapas.status === 'fulfilled' && resCapas.value) {
       setCapasMapa(resCapas.value);
@@ -270,7 +282,9 @@ export default function RebalanceoPage() {
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
-      setCargando(false);
+      if (montadoRef.current && !signal?.aborted) {
+        setCargando(false);
+      }
     }
   }, []);
 
@@ -280,16 +294,24 @@ export default function RebalanceoPage() {
 
     try {
       const { data } = await ordenRebalanceoService.getAll();
+      if (!montadoRef.current) return;
       setOrdenes(Array.isArray(data) ? data : []);
     } catch (err) {
+      if (!montadoRef.current) return;
       setErrorOrdenes(getErrorMessage(err));
     } finally {
-      setCargandoOrdenes(false);
+      if (montadoRef.current) {
+        setCargandoOrdenes(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    cargar();
+    const controller = new AbortController();
+    cargar(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [cargar]);
 
   useEffect(() => {
@@ -737,7 +759,7 @@ export default function RebalanceoPage() {
               <Button
                 size="small"
                 startIcon={<RefreshIcon />}
-                onClick={cargar}
+                onClick={() => cargar()}
                 disabled={cargando}
               >
                 Actualizar
@@ -1052,8 +1074,9 @@ export default function RebalanceoPage() {
             <CircularProgress size={28} />
           </Box>
         ) : (
-          <TableContainer>
-            <Table sx={{ minWidth: 980 }}>
+          <>
+            <TableContainer>
+              <Table sx={{ minWidth: 980 }}>
               <TableHead>
                 <TableRow>
                   <TableCell>ID</TableCell>
@@ -1138,6 +1161,7 @@ export default function RebalanceoPage() {
                 )}
               </TableBody>
             </Table>
+            </TableContainer>
 
             <TablePagination
               component="div"
@@ -1155,7 +1179,7 @@ export default function RebalanceoPage() {
                 `${from}-${to} de ${count}`
               }
             />
-          </TableContainer>
+          </>
         )}
       </Paper>
     </Box>

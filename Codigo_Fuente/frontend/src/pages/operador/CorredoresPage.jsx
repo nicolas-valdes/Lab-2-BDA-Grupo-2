@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -97,19 +97,33 @@ export default function CorredoresPage() {
 
   const [pagina, setPagina] = useState(0);
   const [filasPorPagina, setFilasPorPagina] = useState(10);
+  const montadoRef = useRef(true);
 
-  const cargar = useCallback(async () => {
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+    };
+  }, []);
+
+  const cargar = useCallback(async (signal) => {
     setCargando(true);
     setError('');
 
     const [resCorredores, resCapas] = await Promise.allSettled([
       reporteService.getCorredoresMayorUso(),
-      mapaService.getCapas(),
+      mapaService.getCapas(signal),
     ]);
+
+    if (!montadoRef.current || signal?.aborted) {
+      return false;
+    }
 
     if (resCapas.status === 'fulfilled' && resCapas.value) {
       setCapasBase(resCapas.value);
     }
+
+    let ok = false;
 
     if (resCorredores.status === 'fulfilled') {
       const data = resCorredores.value?.data ?? null;
@@ -118,16 +132,22 @@ export default function CorredoresPage() {
           ? data
           : { type: 'FeatureCollection', features: [] }
       );
+      ok = true;
     } else {
       setCorredoresGeoJson(null);
       setError(getErrorMessage(resCorredores.reason));
     }
 
     setCargando(false);
+    return ok;
   }, []);
 
   useEffect(() => {
-    cargar();
+    const controller = new AbortController();
+    cargar(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [cargar]);
 
   const sectoresOrdenados = useMemo(() => {
@@ -227,13 +247,19 @@ export default function CorredoresPage() {
 
     try {
       await reporteService.refrescarCorredoresMayorUso();
-      await cargar();
-      setPagina(0);
-      setExito('Vista materializada de corredores refrescada correctamente.');
+      const cargado = await cargar();
+      if (!montadoRef.current) return;
+      if (cargado) {
+        setPagina(0);
+        setExito('Vista materializada de corredores refrescada correctamente.');
+      }
     } catch (err) {
+      if (!montadoRef.current) return;
       setError(getErrorMessage(err));
     } finally {
-      setRefrescando(false);
+      if (montadoRef.current) {
+        setRefrescando(false);
+      }
     }
   };
 
@@ -512,24 +538,24 @@ export default function CorredoresPage() {
                   )}
                 </TableBody>
               </Table>
-
-              <TablePagination
-                component="div"
-                count={sectoresOrdenados.length}
-                page={pagina}
-                onPageChange={(_, nuevaPagina) => setPagina(nuevaPagina)}
-                rowsPerPage={filasPorPagina}
-                onRowsPerPageChange={(event) => {
-                  setFilasPorPagina(parseInt(event.target.value, 10));
-                  setPagina(0);
-                }}
-                rowsPerPageOptions={[5, 10, 25, 50]}
-                labelRowsPerPage="Filas por página"
-                labelDisplayedRows={({ from, to, count }) =>
-                  `${from}-${to} de ${count}`
-                }
-              />
             </TableContainer>
+
+            <TablePagination
+              component="div"
+              count={sectoresOrdenados.length}
+              page={pagina}
+              onPageChange={(_, nuevaPagina) => setPagina(nuevaPagina)}
+              rowsPerPage={filasPorPagina}
+              onRowsPerPageChange={(event) => {
+                setFilasPorPagina(parseInt(event.target.value, 10));
+                setPagina(0);
+              }}
+              rowsPerPageOptions={[5, 10, 25, 50]}
+              labelRowsPerPage="Filas por página"
+              labelDisplayedRows={({ from, to, count }) =>
+                `${from}-${to} de ${count}`
+              }
+            />
           </Paper>
         </>
       )}

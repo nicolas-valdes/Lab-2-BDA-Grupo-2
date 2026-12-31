@@ -123,13 +123,18 @@ export default function EstacionFormDialog({
       return;
     }
 
-    if (!Number.isFinite(Number(form.latitud))) {
-      setError('La latitud debe ser un número.');
+    const latTexto = String(form.latitud ?? '').trim();
+    const lngTexto = String(form.longitud ?? '').trim();
+    const lat = Number(latTexto);
+    const lng = Number(lngTexto);
+
+    if (!latTexto || !Number.isFinite(lat) || lat < -90 || lat > 90) {
+      setError('La latitud es obligatoria y debe estar entre -90 y 90.');
       return;
     }
 
-    if (!Number.isFinite(Number(form.longitud))) {
-      setError('La longitud debe ser un número.');
+    if (!lngTexto || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+      setError('La longitud es obligatoria y debe estar entre -180 y 180.');
       return;
     }
 

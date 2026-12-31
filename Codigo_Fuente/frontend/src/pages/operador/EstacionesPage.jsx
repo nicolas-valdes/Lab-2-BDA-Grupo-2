@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -219,9 +219,9 @@ const REFERENCIAS_ESTACION = [
 
 function obtenerErrorEliminacionEstacion(err, estacion) {
   const mensaje = getErrorMessage(err);
-  const esClonflictofk = err?.response?.status === 409 || /foreign key constraint/i.test(mensaje);
+  const esConflictoFk = err?.response?.status === 409 || /foreign key constraint/i.test(mensaje);
   
-  if (!esClonflictofk) {
+  if (!esConflictoFk) {
     return mensaje;
   }
 
@@ -258,19 +258,31 @@ export default function EstacionesPage() {
 
   const [capaMapa, setCapaMapa] = useState(null);
   const [mostrarMapa, setMostrarMapa] = useState(true);
+  const montadoRef = useRef(true);
 
-  const cargar = useCallback(async () => {
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+    };
+  }, []);
+
+  const cargar = useCallback(async (signal) => {
     setCargando(true);
     setError('');
     setAviso('');
 
     const [resEstaciones, resDisponibilidad, resCapas] = await Promise.allSettled([
-      estacionService.getAll(),
+      estacionService.getAll(signal),
       estacionService.getDisponibilidad(),
-      mapaService.getCapas(),
+      mapaService.getCapas(signal),
     ]);
 
-    if(resCapas.status === 'fulfilled' && resCapas.value) {
+    if (!montadoRef.current || signal?.aborted) {
+      return;
+    }
+
+    if (resCapas.status === 'fulfilled' && resCapas.value) {
       setCapaMapa(resCapas.value);
     }
 
@@ -321,12 +333,18 @@ export default function EstacionesPage() {
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
-      setCargando(false);
+      if (montadoRef.current && !signal?.aborted) {
+        setCargando(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    cargar();
+    const controller = new AbortController();
+    cargar(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [cargar]);
 
   const filtradas = useMemo(() => {
@@ -450,8 +468,8 @@ export default function EstacionesPage() {
       await estacionService.remove(estacionAEliminar.id);
       setExito(`Estación "${estacionAEliminar.nombre}" eliminada correctamente.`);
       setEstacionAEliminar(null);
-      if(pagina > 0 && pagina * filasPorPagina >= filtradas.length - 1) {
-        setPagina(0);
+      if (pagina > 0 && pagina * filasPorPagina >= filtradas.length - 1) {
+        setPagina(Math.max(0, pagina - 1));
       }
       await cargar();
     } catch (err) {
@@ -662,8 +680,9 @@ export default function EstacionesPage() {
           <CircularProgress />
         </Box>
       ) : (
-        <TableContainer component={Paper} variant="outlined">
-          <Table sx={{ minWidth: 950 }}>
+        <Paper variant="outlined">
+          <TableContainer>
+            <Table sx={{ minWidth: 950 }}>
             <TableHead>
               <TableRow>
                 <TableCell>Estación</TableCell>
@@ -755,18 +774,23 @@ export default function EstacionesPage() {
               )}
             </TableBody>
           </Table>
-          <TablePagination
-              component = "div"
-              count = {filtradas.length}
-              page = {pagina}
-              onPageChange = {(_, nuevaPagina) => setPagina(nuevaPagina)}
-              rowsPerPage = {filasPorPagina}
-              onRowsPerPageChange = {(event) => {setFilasPorPagina(parseInt(event.target.value, 10)); setPagina(0);}}
-              rowsPerPageOptions = {[5, 10, 25, 50]}
-              labelRowsPerPage = "Filas por página"
-              labelDisplayedRows = {({ from, to, count }) => `${from}-${to} de ${count}`}
-            />
         </TableContainer>
+
+        <TablePagination
+          component="div"
+          count={filtradas.length}
+          page={pagina}
+          onPageChange={(_, nuevaPagina) => setPagina(nuevaPagina)}
+          rowsPerPage={filasPorPagina}
+          onRowsPerPageChange={(event) => {
+            setFilasPorPagina(parseInt(event.target.value, 10));
+            setPagina(0);
+          }}
+          rowsPerPageOptions={[5, 10, 25, 50]}
+          labelRowsPerPage="Filas por página"
+          labelDisplayedRows={({ from, to, count }) => `${from}-${to} de ${count}`}
+        />
+      </Paper>
       )}
 
       <EstacionFormDialog
