@@ -111,24 +111,25 @@ Si al momento de seguir el manual de instalación el sistema no funciona, no com
 - [x] **Zonas de Velocidad Reducida (`ST_Intersects`):** Implementar detección automática (`trigger_detectar_zonas_velocidad_reducida`) de viajes cuya trayectoria intersecta (`ST_Intersects`) zonas de velocidad reducida, registrando la advertencia en `advertencias_usuarios`.
 - [x] **Rebalanceo Inteligente (`ST_Distance`):** Implementar `fn_sugerir_origen_rebalanceo` y la versión inicial de `rebalancear_flota_inteligente`. Verificar en una base temporal la selección, el traslado, la reserva de una unidad, la distancia en metros y la atomicidad.
 - [x] Actualizar el procedimiento inteligente y la recuperación de la orden con `INOUT`. Verificar en PostgreSQL/PostGIS temporal la creación y sustitución de la firma, el ID devuelto por JDBC, el rollback, el aislamiento `READ COMMITTED` y la concurrencia con el inicio de viajes usando `FOR NO KEY UPDATE` en estaciones.
-- [ ] Verificar en Docker Compose con los ajustes de concurrencia de BE-1, BE-2 y BE-3 el inicio simultáneo de viajes, el rebalanceo manual e inteligente y la competencia por el último cupo con el cierre de viajes.
+- [x] Verificar la concurrencia de los procedimientos integrados con dos sesiones en una base temporal del PostgreSQL de Docker Compose. Los ocho escenarios cubrieron el inicio y cierre de viajes, ambos rebalanceos, el último cupo y la reserva mínima de un vehículo del mismo tipo.
 - [x] **Vista Materializada (`"Corredores de Mayor Uso"`):** Crear `mv_corredores_mayor_uso` agrupando las trayectorias de viajes por `sectores_ciudad`, con índice único, función de refresco concurrente y programación automática con `pg_cron`.
 
 ### D. Capa de Servicios Backend (API REST + GeoJSON sin ORM)
 - [x] Crear estructura/DTOs GeoJSON RFC 7946 (`Feature` y `FeatureCollection`) compatibles con Spring Boot `4.0.8` y Jackson 3 (`tools.jackson.*`).
 - [x] Exponer las lecturas GeoJSON de estaciones (`/api/estaciones/geojson`) y capas del mapa (`/api/mapa/capas`), y las lecturas y CRUD administrativos de áreas de operación (`/api/zonas-operacion`) y zonas de velocidad reducida (`/api/zonas-velocidad-reducida`).
 - [x] Implementar el CRUD GeoJSON de sectores (`/api/sectores-ciudad`) para el rol `Operador` y verificarlo en una base temporal con PostgreSQL y PostGIS.
-- [ ] Verificar en Docker Compose el CRUD de sectores y los refrescos inicial, manual y horario de corredores con el esquema y los datos semilla definitivos de BE-1.
+- [x] Verificar en Docker Compose el CRUD de sectores, los refrescos inicial, manual y horario de corredores y la desaparición del sector temporal de la tabla y del reporte tras refrescar.
 - [x] Actualizar `POST /api/viajes/{id}/finalizar` para recibir trayectoria/ubicación GPS en GeoJSON, devolver distancia real y propagar rechazos `409` del trigger PostGIS; añadir `GET /api/viajes/{id}/trayectoria`.
 - [x] Exponer endpoints de advertencias de velocidad reducida (`GET /api/advertencias/mis-advertencias` para `Usuario` y `GET /api/advertencias` para `Operador`).
 - [x] Exponer `GET /api/rebalanceos/sugerencia` para `Operador` y verificar en PostgreSQL y PostGIS que la selección, el cupo y la ruta GeoJSON se calculan sin modificar datos.
-- [ ] Verificar `GET /api/rebalanceos/sugerencia` en Docker Compose con el esquema espacial y los datos semilla definitivos de BE-1.
+- [x] Verificar `GET /api/rebalanceos/sugerencia` en Docker Compose con el esquema espacial y los datos semilla definitivos de BE-1.
 - [x] Exponer `POST /api/rebalanceos/inteligente` para `Operador` y verificar en PostgreSQL y PostGIS la orden exacta bajo concurrencia, la respuesta `201`, los rechazos y el rollback si falla la recuperación.
-- [ ] Verificar `POST /api/rebalanceos/inteligente` en Docker Compose con el esquema y los datos semilla definitivos de BE-1.
+- [x] Verificar `POST /api/rebalanceos/inteligente` en Docker Compose con el esquema y los datos semilla definitivos de BE-1.
 - [x] Exponer `distanciaTrasladoMetros` y `esInteligente` como atributos de solo lectura en el CRUD de órdenes de rebalanceo y verificarlo con el rebalanceo manual en una base temporal.
-- [ ] Verificar las órdenes de rebalanceo con las columnas definitivas de BE-1 en Docker Compose.
+- [x] Verificar las órdenes de rebalanceo con las columnas definitivas de BE-1 en Docker Compose.
 - [x] Exponer endpoint GeoJSON del Mapa de Calor `GET /api/reportes/corredores-mayor-uso` (y refresco manual `POST /api/reportes/corredores-mayor-uso/refrescar`) para `Operador`.
-- [ ] Verificar los permisos de todas las nuevas rutas en el despliegue integrado según las reglas de `SecurityConfig.java`.
+- [x] Verificar en el despliegue integrado los permisos de BE-3. Las nueve operaciones comprobadas devolvieron `401` sin sesión y `403` con el rol `Usuario`.
+- [ ] Completar la validación integrada de permisos para las demás rutas nuevas según `SecurityConfig.java`.
 
 ### E. Interfaz Web Frontend (React 19 + Mapas Interactivos)
 - [x] Integrar librería cartográfica (`leaflet`) verificando compatibilidad con `npm ci` en Docker, `npm run lint` (`oxlint`) y `npm run build`.
