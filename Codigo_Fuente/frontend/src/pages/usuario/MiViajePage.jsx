@@ -11,6 +11,8 @@ import {
   Stack,
   Switch,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -94,6 +96,7 @@ export default function MiViajePage() {
   const [idDestino, setIdDestino] = useState('');
   const [waypoints, setWaypoints] = useState([]);
   const [puntosRuta, setPuntosRuta] = useState([]);
+  const [modoMapa, setModoMapa] = useState('marcar');
   const [ajustarACalles, setAjustarACalles] = useState(true);
   const [calculandoRuta, setCalculandoRuta] = useState(false);
   const [fuenteRuta, setFuenteRuta] = useState(null);
@@ -274,6 +277,15 @@ export default function MiViajePage() {
       });
     }
 
+    waypoints.forEach((punto, indice) => {
+      marcadores.push({
+        posicion: punto,
+        etiqueta: `Punto ${indice + 1}`,
+        color: '#2563eb',
+        radio: 6,
+      });
+    });
+
     return marcadores;
   }, [
     coordenadasOrigen,
@@ -281,6 +293,7 @@ export default function MiViajePage() {
     viajeActivo?.estacionOrigen,
     estacionOrigen?.nombreEstacion,
     estacionDestino?.nombreEstacion,
+    waypoints,
   ]);
 
   const recalcularDesdeWaypoints = async (listaWaypoints, usarCalles) => {
@@ -359,7 +372,7 @@ export default function MiViajePage() {
   };
 
   const manejarClickMapa = (latLng) => {
-    if (!viajeActivo || enviando || !idDestino) return;
+    if (!viajeActivo || enviando || !idDestino || modoMapa !== 'marcar') return;
 
     const nuevoPunto = normalizarLatLng([latLng.lat, latLng.lng]);
     if (!nuevoPunto) return;
@@ -733,17 +746,44 @@ export default function MiViajePage() {
                           Trazado GPS de tu ruta
                         </Typography>
 
-                        <FormControlLabel
-                          control={
-                            <Switch
-                              checked={ajustarACalles}
-                              onChange={manejarCambioAjusteCalles}
-                              disabled={enviando || !idDestino}
-                              color="primary"
-                            />
-                          }
-                          label="Ajustar ruta a calles"
-                        />
+                        <Box
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 2,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <ToggleButtonGroup
+                            value={modoMapa}
+                            exclusive
+                            size="small"
+                            aria-label="Modo de interacción con el mapa"
+                            disabled={enviando || !idDestino}
+                            onChange={(_, nuevoModo) => {
+                              if (nuevoModo) setModoMapa(nuevoModo);
+                            }}
+                          >
+                            <ToggleButton value="explorar">
+                              Explorar mapa
+                            </ToggleButton>
+                            <ToggleButton value="marcar">
+                              Marcar puntos
+                            </ToggleButton>
+                          </ToggleButtonGroup>
+
+                          <FormControlLabel
+                            control={
+                              <Switch
+                                checked={ajustarACalles}
+                                onChange={manejarCambioAjusteCalles}
+                                disabled={enviando || !idDestino}
+                                color="primary"
+                              />
+                            }
+                            label="Ajustar ruta a calles"
+                          />
+                        </Box>
                       </Box>
 
                       <Typography
@@ -751,11 +791,13 @@ export default function MiViajePage() {
                         color="text.secondary"
                         sx={{ mt: 0.5, mb: 1.5 }}
                       >
-                        {idDestino
-                          ? ajustarACalles
-                            ? 'Haz clic en el mapa para agregar puntos intermedios y calcular el recorrido por calles, o usa una ruta de prueba.'
-                            : 'Modo libre activado: cada clic agrega el punto exacto sin ajustarlo a calles.'
-                          : 'Selecciona una estación de destino para trazar o calcular tu ruta.'}
+                        {!idDestino
+                          ? 'Selecciona una estación de destino para trazar o calcular tu ruta.'
+                          : modoMapa === 'explorar'
+                            ? 'Modo explorar: puedes mover el mapa y consultar estaciones o zonas sin agregar puntos.'
+                            : ajustarACalles
+                              ? 'Haz clic en el mapa para agregar puntos intermedios y calcular el recorrido por calles, o usa una ruta de prueba.'
+                              : 'Modo libre activado: cada clic agrega el punto exacto sin ajustarlo a calles.'}
                       </Typography>
 
                       {!idDestino && estaciones.length > 0 && (
@@ -794,7 +836,11 @@ export default function MiViajePage() {
                             ? { centro: coordenadasDestino, metros: 30 }
                             : null
                         }
-                        onClickMapa={idDestino ? manejarClickMapa : undefined}
+                        onClickMapa={
+                          idDestino && modoMapa === 'marcar'
+                            ? manejarClickMapa
+                            : undefined
+                        }
                       />
 
                       <Box

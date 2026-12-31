@@ -7,6 +7,10 @@
 //    General Bustamante y Av. Providencia), para garantizar rutas por calles incluso sin internet.
 
 import { aLatLng } from './geo.js';
+import {
+  ESTACIONES_BASE_RUTEO,
+  RUTAS_ESTACIONES_OFFLINE,
+} from './rutasEstacionesOffline.js';
 
 const OSRM_BASE_URL = 'https://router.project-osrm.org/route/v1/cycling';
 const OSRM_TIMEOUT_MS = 2500;
@@ -254,10 +258,84 @@ function dijkstraGrafoLocal(idInicio, idFin) {
   return camino;
 }
 
+function buscarEstacionBaseCercana(punto, maxMetros = 260) {
+  let mejor = null;
+  let mejorDist = Infinity;
+
+  for (const est of ESTACIONES_BASE_RUTEO) {
+    const d = distanciaMetros(punto, est.coord);
+    if (d < mejorDist) {
+      mejorDist = d;
+      mejor = est;
+    }
+  }
+
+  return mejorDist <= maxMetros ? mejor : null;
+}
+
+function obtenerRutaPrecalculada(origen, destino) {
+  const estOrigen = buscarEstacionBaseCercana(origen, 260);
+  const estDestino = buscarEstacionBaseCercana(destino, 260);
+
+  if (!estOrigen || !estDestino || estOrigen.id === estDestino.id) {
+    return null;
+  }
+
+  const claveDirecta = `${estOrigen.id}-${estDestino.id}`;
+  const claveInversa = `${estDestino.id}-${estOrigen.id}`;
+  let polilinea = null;
+
+  if (RUTAS_ESTACIONES_OFFLINE[claveDirecta]) {
+    polilinea = RUTAS_ESTACIONES_OFFLINE[claveDirecta].map((p) => [p[0], p[1]]);
+  } else if (RUTAS_ESTACIONES_OFFLINE[claveInversa]) {
+    polilinea = [...RUTAS_ESTACIONES_OFFLINE[claveInversa]]
+      .reverse()
+      .map((p) => [p[0], p[1]]);
+  }
+
+  if (!polilinea || polilinea.length < 2) {
+    return null;
+  }
+
+  // Recortar en los vértices más cercanos a origen/destino para evitar retrocesos (ej. anclaje a 10 m o rechazo a 160 m).
+  const indiceMasCercano = (lista, objetivo) => {
+    let idx = 0;
+    let mejor = Infinity;
+    for (let i = 0; i < lista.length; i += 1) {
+      const d = distanciaMetros(lista[i], objetivo);
+      if (d < mejor) {
+        mejor = d;
+        idx = i;
+      }
+    }
+    return idx;
+  };
+
+  const idxInicio = indiceMasCercano(polilinea, origen);
+  const idxFin = indiceMasCercano(polilinea, destino);
+  if (idxInicio < idxFin) {
+    polilinea = polilinea.slice(idxInicio, idxFin + 1);
+  }
+
+  if (distanciaMetros(origen, polilinea[0]) > 2) {
+    polilinea.unshift(origen);
+  }
+  if (distanciaMetros(polilinea[polilinea.length - 1], destino) > 2) {
+    polilinea.push(destino);
+  }
+
+  return limpiarPuntosRuta(polilinea);
+}
+
 function calcularTramoLocal(origen, destino) {
   const distanciaDirecta = distanciaMetros(origen, destino);
   if (distanciaDirecta <= 140) {
     return interpolarTramo(origen, destino, 3);
+  }
+
+  const precalculada = obtenerRutaPrecalculada(origen, destino);
+  if (precalculada && precalculada.length >= 2) {
+    return precalculada;
   }
 
   const entrada = nodoMasCercano(origen);
