@@ -26,7 +26,7 @@ async function finalizar(idViaje, idEstacionDestino, trayectoriaGeoJson) {
     idEstacionDestino,
     trayectoriaGeoJson,
   });
-  return { data };
+  return data;
 }
 
 async function getTrayectoria(idViaje, signal) {
