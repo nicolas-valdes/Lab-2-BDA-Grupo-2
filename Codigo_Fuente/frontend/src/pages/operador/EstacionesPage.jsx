@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -28,6 +28,9 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
+import MapIcon from '@mui/icons-material/Map';
+import MapaGeoespacial from '../../components/mapa/MapaGeoespacial';
+import mapaService from '../../services/mapaService';
 import estacionService from '../../services/estacionService';
 import EstacionFormDialog from '../../components/operador/EstacionFormDialog';
 import { getErrorMessage } from '../../http-common';
@@ -216,9 +219,9 @@ const REFERENCIAS_ESTACION = [
 
 function obtenerErrorEliminacionEstacion(err, estacion) {
   const mensaje = getErrorMessage(err);
-  const esClonflictofk = err?.response?.status === 409 || /foreign key constraint/i.test(mensaje);
+  const esConflictoFk = err?.response?.status === 409 || /foreign key constraint/i.test(mensaje);
   
-  if (!esClonflictofk) {
+  if (!esConflictoFk) {
     return mensaje;
   }
 
@@ -253,15 +256,35 @@ export default function EstacionesPage() {
   const [pagina, setPagina] = useState(0);
   const [filasPorPagina, setFilasPorPagina] = useState(10);
 
-  const cargar = useCallback(async () => {
+  const [capaMapa, setCapaMapa] = useState(null);
+  const [mostrarMapa, setMostrarMapa] = useState(true);
+  const montadoRef = useRef(true);
+
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+    };
+  }, []);
+
+  const cargar = useCallback(async (signal) => {
     setCargando(true);
     setError('');
     setAviso('');
 
-    const [resEstaciones, resDisponibilidad] = await Promise.allSettled([
-      estacionService.getAll(),
+    const [resEstaciones, resDisponibilidad, resCapas] = await Promise.allSettled([
+      estacionService.getAll(signal),
       estacionService.getDisponibilidad(),
+      mapaService.getCapas(signal),
     ]);
+
+    if (!montadoRef.current || signal?.aborted) {
+      return;
+    }
+
+    if (resCapas.status === 'fulfilled' && resCapas.value) {
+      setCapaMapa(resCapas.value);
+    }
 
     try {
       const disponibilidad =
@@ -310,12 +333,18 @@ export default function EstacionesPage() {
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
-      setCargando(false);
+      if (montadoRef.current && !signal?.aborted) {
+        setCargando(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    cargar();
+    const controller = new AbortController();
+    cargar(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [cargar]);
 
   const filtradas = useMemo(() => {
@@ -439,8 +468,8 @@ export default function EstacionesPage() {
       await estacionService.remove(estacionAEliminar.id);
       setExito(`Estación "${estacionAEliminar.nombre}" eliminada correctamente.`);
       setEstacionAEliminar(null);
-      if(pagina > 0 && pagina * filasPorPagina >= filtradas.length - 1) {
-        setPagina(0);
+      if (pagina > 0 && pagina * filasPorPagina >= filtradas.length - 1) {
+        setPagina(Math.max(0, pagina - 1));
       }
       await cargar();
     } catch (err) {
@@ -557,6 +586,39 @@ export default function EstacionesPage() {
         <Alert severity="success" sx={{ mb: 2 }} onClose={() => setExito('')}>
         {exito}
       </Alert>)}
+      <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+        <Box
+          sx={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 2,
+            mb: mostrarMapa ? 2 : 0,
+          }}
+        >
+          <Box>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+              Mapa de estaciones y zonas
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              Estaciones activas, área de operación y zonas de velocidad reducida.
+            </Typography>
+          </Box>
+
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<MapIcon />}
+            onClick={() => setMostrarMapa((actual) => !actual)}
+          >
+            {mostrarMapa ? 'Ocultar mapa' : 'Ver mapa'}
+          </Button>
+        </Box>
+
+        {mostrarMapa && (
+          <MapaGeoespacial altura={340} capasGeoJson={capaMapa ?? {}} />
+        )}
+      </Paper>
 
       <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
         <Box
@@ -618,8 +680,9 @@ export default function EstacionesPage() {
           <CircularProgress />
         </Box>
       ) : (
-        <TableContainer component={Paper} variant="outlined">
-          <Table sx={{ minWidth: 950 }}>
+        <Paper variant="outlined">
+          <TableContainer>
+            <Table sx={{ minWidth: 950 }}>
             <TableHead>
               <TableRow>
                 <TableCell>Estación</TableCell>
@@ -711,23 +774,29 @@ export default function EstacionesPage() {
               )}
             </TableBody>
           </Table>
-          <TablePagination
-              component = "div"
-              count = {filtradas.length}
-              page = {pagina}
-              onPageChange = {(_, nuevaPagina) => setPagina(nuevaPagina)}
-              rowsPerPage = {filasPorPagina}
-              onRowsPerPageChange = {(event) => {setFilasPorPagina(parseInt(event.target.value, 10)); setPagina(0);}}
-              rowsPerPageOptions = {[5, 10, 25, 50]}
-              labelRowsPerPage = "Filas por página"
-              labelDisplayedRows = {({ from, to, count }) => `${from}-${to} de ${count}`}
-            />
         </TableContainer>
+
+        <TablePagination
+          component="div"
+          count={filtradas.length}
+          page={pagina}
+          onPageChange={(_, nuevaPagina) => setPagina(nuevaPagina)}
+          rowsPerPage={filasPorPagina}
+          onRowsPerPageChange={(event) => {
+            setFilasPorPagina(parseInt(event.target.value, 10));
+            setPagina(0);
+          }}
+          rowsPerPageOptions={[5, 10, 25, 50]}
+          labelRowsPerPage="Filas por página"
+          labelDisplayedRows={({ from, to, count }) => `${from}-${to} de ${count}`}
+        />
+      </Paper>
       )}
 
       <EstacionFormDialog
         abierto={formAbierto}
         estacion={estacionEditando}
+        areasOperacion={capaMapa?.areasOperacion ?? null}
         onCerrar={cerrarFormulario}
         onGuardado={estacionGuardada}
       />

@@ -17,6 +17,7 @@ import UsuariosPage from './pages/operador/UsuariosPage';
 import BilleterasPage from './pages/operador/BilleterasPage';
 import TiposVehiculosPage from './pages/operador/TiposVehiculosPage';
 import RolesPage from './pages/operador/RolesPage';
+import CorredoresPage from './pages/operador/CorredoresPage';
 
 import HistorialPage from './pages/usuario/HistorialPage';
 import ResumenMensualPage from './pages/usuario/ResumenMensualPage';
@@ -131,6 +132,7 @@ function ContenidoApp() {
             <Route path="billeteras" element={<BilleterasPage />} />
             <Route path="tipos-vehiculos" element={<TiposVehiculosPage />} />
             <Route path="roles" element={<RolesPage />} />
+            <Route path="corredores" element={<CorredoresPage />} />
           </Route>
         </Route>
 
