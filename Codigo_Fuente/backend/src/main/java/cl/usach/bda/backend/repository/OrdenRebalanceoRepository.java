@@ -28,6 +28,8 @@ public class OrdenRebalanceoRepository {
                     .cantidadVehiculos(rs.getObject("cantidad_vehiculos", Integer.class))
                     .fechaOrden(rs.getObject("fecha_orden", LocalDateTime.class))
                     .estadoOrden(rs.getString("estado_orden"))
+                    .distanciaTrasladoMetros(rs.getBigDecimal("distancia_traslado_metros"))
+                    .esInteligente(rs.getObject("es_inteligente", Boolean.class))
                     .build();
 
     public OrdenRebalanceoEntity save(OrdenRebalanceoEntity ordenRebalanceo) {
@@ -55,6 +57,8 @@ public class OrdenRebalanceoRepository {
                     o.cantidad_vehiculos,
                     o.fecha_orden,
                     o.estado_orden,
+                    o.distancia_traslado_metros,
+                    o.es_inteligente,
                     COUNT(d.id_vehiculo) FILTER (
                         WHERE tv.nombre_tipo_vehiculo = 'Bicicleta'
                     ) AS cantidad_bicicletas,
@@ -77,7 +81,9 @@ public class OrdenRebalanceoRepository {
                 rs.getObject("fecha_orden", LocalDateTime.class),
                 rs.getString("estado_orden"),
                 rs.getLong("cantidad_bicicletas"),
-                rs.getLong("cantidad_scooters")
+                rs.getLong("cantidad_scooters"),
+                rs.getBigDecimal("distancia_traslado_metros"),
+                rs.getObject("es_inteligente", Boolean.class)
         ));
     }
 

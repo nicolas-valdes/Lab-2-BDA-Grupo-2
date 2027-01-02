@@ -109,17 +109,27 @@ Si al momento de seguir el manual de instalación el sistema no funciona, no com
 - [x] **Tarea PostGIS (Trigger Anclaje Virtual y Área de Operación):** Implementar `trigger_validar_fin_viaje_espacial` que impida finalizar un viaje si `ubicacion_fin` está fuera del área de operación (`ST_Contains`) o a más de 30 metros de la estación destino (`ST_DWithin` sobre `geography`).
 - [x] **Procedimiento Almacenado (`finalizar_viaje` + `ST_Length`):** Actualizar `finalizar_viaje` para procesar la trayectoria GPS, calcular la distancia real recorrida en metros mediante `ST_Length(trayectoria::geography)` y almacenarla junto al cobro del viaje en una sola transacción.
 - [x] **Zonas de Velocidad Reducida (`ST_Intersects`):** Implementar detección automática (`trigger_detectar_zonas_velocidad_reducida`) de viajes cuya trayectoria intersecta (`ST_Intersects`) zonas de velocidad reducida, registrando la advertencia en `advertencias_usuarios`.
-- [ ] **Rebalanceo Inteligente (`ST_Distance`):** Implementar selección automática de la estación activa con exceso más cercana (`ST_Distance` sobre `geography`) para abastecer una estación con déficit minimizando el recorrido del camión (`fn_sugerir_origen_rebalanceo` + `rebalancear_flota_inteligente`).
-- [ ] **Vista Materializada (`"Corredores de Mayor Uso"`):** Crear `mv_corredores_mayor_uso` agrupando las trayectorias de viajes por `sectores_ciudad`, con índice único, función de refresco concurrente y programación automática con `pg_cron`.
+- [x] **Rebalanceo Inteligente (`ST_Distance`):** Implementar `fn_sugerir_origen_rebalanceo` y la versión inicial de `rebalancear_flota_inteligente`. Verificar en una base temporal la selección, el traslado, la reserva de una unidad, la distancia en metros y la atomicidad.
+- [x] Actualizar el procedimiento inteligente y la recuperación de la orden con `INOUT`. Verificar en PostgreSQL/PostGIS temporal la creación y sustitución de la firma, el ID devuelto por JDBC, el rollback, el aislamiento `READ COMMITTED` y la concurrencia con el inicio de viajes usando `FOR NO KEY UPDATE` en estaciones.
+- [x] Verificar la concurrencia de los procedimientos integrados con dos sesiones en una base temporal del PostgreSQL de Docker Compose. Los ocho escenarios cubrieron el inicio y cierre de viajes, ambos rebalanceos, el último cupo y la reserva mínima de un vehículo del mismo tipo.
+- [x] **Vista Materializada (`"Corredores de Mayor Uso"`):** Crear `mv_corredores_mayor_uso` agrupando las trayectorias de viajes por `sectores_ciudad`, con índice único, función de refresco concurrente y programación automática con `pg_cron`.
 
 ### D. Capa de Servicios Backend (API REST + GeoJSON sin ORM)
 - [x] Crear estructura/DTOs GeoJSON RFC 7946 (`Feature` y `FeatureCollection`) compatibles con Spring Boot `4.0.8` y Jackson 3 (`tools.jackson.*`).
-- [ ] Exponer endpoints GeoJSON de lectura y CRUD administrativo para estaciones (`/api/estaciones/geojson`), áreas de operación (`/api/zonas-operacion`), zonas de velocidad reducida (`/api/zonas-velocidad-reducida`) y sectores (`/api/sectores-ciudad`). *(Listos y verificados `BE-1`: estaciones, mapa/capas, zonas-operacion y zonas-velocidad-reducida; pendiente merge `BE-3` para `/api/sectores-ciudad`.)*
+- [x] Exponer las lecturas GeoJSON de estaciones (`/api/estaciones/geojson`) y capas del mapa (`/api/mapa/capas`), y las lecturas y CRUD administrativos de áreas de operación (`/api/zonas-operacion`) y zonas de velocidad reducida (`/api/zonas-velocidad-reducida`).
+- [x] Implementar el CRUD GeoJSON de sectores (`/api/sectores-ciudad`) para el rol `Operador` y verificarlo en una base temporal con PostgreSQL y PostGIS.
+- [x] Verificar en Docker Compose el CRUD de sectores, los refrescos inicial, manual y horario de corredores y la desaparición del sector temporal de la tabla y del reporte tras refrescar.
 - [x] Actualizar `POST /api/viajes/{id}/finalizar` para recibir trayectoria/ubicación GPS en GeoJSON, devolver distancia real y propagar rechazos `409` del trigger PostGIS; añadir `GET /api/viajes/{id}/trayectoria`.
 - [x] Exponer endpoints de advertencias de velocidad reducida (`GET /api/advertencias/mis-advertencias` para `Usuario` y `GET /api/advertencias` para `Operador`).
-- [ ] Exponer endpoints de Rebalanceo Inteligente (`GET /api/rebalanceos/sugerencia` y `POST /api/rebalanceos/inteligente`) para `Operador`.
-- [ ] Exponer endpoint GeoJSON del Mapa de Calor `GET /api/reportes/corredores-mayor-uso` (y refresco manual `POST /api/reportes/corredores-mayor-uso/refrescar`) para `Operador`.
-- [ ] Proteger todas las nuevas rutas por rol (`ROLE_Usuario` / `ROLE_Operador`) en `SecurityConfig.java`.
+- [x] Exponer `GET /api/rebalanceos/sugerencia` para `Operador` y verificar en PostgreSQL y PostGIS que la selección, el cupo y la ruta GeoJSON se calculan sin modificar datos.
+- [x] Verificar `GET /api/rebalanceos/sugerencia` en Docker Compose con el esquema espacial y los datos semilla definitivos de BE-1.
+- [x] Exponer `POST /api/rebalanceos/inteligente` para `Operador` y verificar en PostgreSQL y PostGIS la orden exacta bajo concurrencia, la respuesta `201`, los rechazos y el rollback si falla la recuperación.
+- [x] Verificar `POST /api/rebalanceos/inteligente` en Docker Compose con el esquema y los datos semilla definitivos de BE-1.
+- [x] Exponer `distanciaTrasladoMetros` y `esInteligente` como atributos de solo lectura en el CRUD de órdenes de rebalanceo y verificarlo con el rebalanceo manual en una base temporal.
+- [x] Verificar las órdenes de rebalanceo con las columnas definitivas de BE-1 en Docker Compose.
+- [x] Exponer endpoint GeoJSON del Mapa de Calor `GET /api/reportes/corredores-mayor-uso` (y refresco manual `POST /api/reportes/corredores-mayor-uso/refrescar`) para `Operador`.
+- [x] Verificar en el despliegue integrado los permisos de BE-3. Las nueve operaciones comprobadas devolvieron `401` sin sesión y `403` con el rol `Usuario`.
+- [ ] Completar la validación integrada de permisos para las demás rutas nuevas según `SecurityConfig.java`.
 
 ### E. Interfaz Web Frontend (React 19 + Mapas Interactivos)
 - [x] Integrar librería cartográfica (`leaflet`) verificando compatibilidad con `npm ci` en Docker, `npm run lint` (`oxlint`) y `npm run build`.

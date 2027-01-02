@@ -339,9 +339,9 @@ RETURNS TRIGGER
 AS
 $BODY$
 BEGIN
-    IF NEW.ubicacion IS NULL 
+    IF NEW.ubicacion IS NULL
         OR (TG_OP = 'UPDATE'
-            AND (NEW.latitud IS DISTINCT FROM OLD.latitud OR NEW.longitud IS 
+            AND (NEW.latitud IS DISTINCT FROM OLD.latitud OR NEW.longitud IS
             DISTINCT FROM OLD.longitud)
             AND NEW.ubicacion IS NOT DISTINCT FROM OLD.ubicacion) THEN
         NEW.ubicacion := ST_SetSRID(ST_MakePoint(NEW.longitud, NEW.latitud), 4326);
@@ -857,6 +857,238 @@ WHEN (OLD.estado_viaje = 'Activo' AND NEW.estado_viaje = 'Finalizado' AND NEW.tr
 EXECUTE FUNCTION detectar_zonas_velocidad_reducida();
 -- === Fin [BE-2] Zhino ===
 
+-- === [BE-3] El Inferencial ===
+
+CREATE OR REPLACE FUNCTION fn_sugerir_origen_rebalanceo(
+    p_id_estacion_destino BIGINT,
+    p_id_tipo_vehiculo BIGINT,
+    p_cantidad_vehiculos INT
+)
+RETURNS TABLE (
+    id_estacion_origen BIGINT,
+    nombre_estacion VARCHAR,
+    disponibles_tipo BIGINT,
+    distancia_metros NUMERIC
+)
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_ubicacion_destino geography;
+BEGIN
+    IF p_cantidad_vehiculos IS NULL OR p_cantidad_vehiculos <= 0 THEN
+        RAISE EXCEPTION 'Error: La cantidad de vehículos debe ser mayor que cero.';
+    END IF;
+
+    IF p_id_estacion_destino IS NULL THEN
+        RAISE EXCEPTION 'Error: Debe indicar la estación de destino.';
+    END IF;
+
+    SELECT e.ubicacion::geography INTO v_ubicacion_destino
+    FROM estaciones e
+    WHERE e.id_estacion = p_id_estacion_destino AND e.estacion_activa = TRUE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Error: La estación de destino % no existe o está inactiva.', p_id_estacion_destino;
+    END IF;
+
+    IF p_id_tipo_vehiculo IS NULL THEN
+        RAISE EXCEPTION 'Error: Debe indicar el tipo de vehículo.';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM tipos_vehiculos t WHERE t.id_tipo_vehiculo = p_id_tipo_vehiculo
+    ) THEN
+        RAISE EXCEPTION 'Error: El tipo de vehículo % no existe.', p_id_tipo_vehiculo;
+    END IF;
+
+    RETURN QUERY
+    WITH excedentes AS (
+        SELECT v.id_estacion, COUNT(*) AS disponibles
+        FROM vehiculos v
+        WHERE v.id_tipo_vehiculo = p_id_tipo_vehiculo
+          AND v.estado_vehiculo = 'Disponible'
+          AND v.id_estacion <> p_id_estacion_destino
+        GROUP BY v.id_estacion
+        -- El origen debe conservar al menos un vehículo disponible del mismo tipo.
+        HAVING COUNT(*) > p_cantidad_vehiculos
+    )
+    SELECT e.id_estacion,
+           e.nombre_estacion,
+           x.disponibles,
+           ST_Distance(e.ubicacion::geography, v_ubicacion_destino)::NUMERIC AS distancia
+    FROM excedentes x
+    JOIN estaciones e ON e.id_estacion = x.id_estacion
+    WHERE e.estacion_activa = TRUE
+    ORDER BY distancia ASC, x.disponibles DESC, e.id_estacion ASC
+    LIMIT 1;
+END;
+$$;
+
+DROP PROCEDURE IF EXISTS rebalancear_flota_inteligente(BIGINT, BIGINT, INT, BIGINT);
+
+CREATE OR REPLACE PROCEDURE rebalancear_flota_inteligente(
+    p_id_estacion_destino BIGINT,
+    p_id_operador BIGINT,
+    p_cantidad_vehiculos INT,
+    p_id_tipo_vehiculo BIGINT,
+    INOUT p_id_orden BIGINT DEFAULT NULL
+)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_id_estacion_origen BIGINT;
+    v_ubicacion_origen GEOMETRY(Point, 4326);
+    v_ubicacion_destino GEOMETRY(Point, 4326);
+    v_capacidad_destino INT;
+    v_ocupacion_destino BIGINT;
+    v_vehiculos BIGINT[];
+    v_distancia_metros NUMERIC;
+BEGIN
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'Error: El rebalanceo inteligente requiere el aislamiento READ COMMITTED.';
+    END IF;
+
+    SELECT s.id_estacion_origen INTO v_id_estacion_origen
+    FROM fn_sugerir_origen_rebalanceo(p_id_estacion_destino, p_id_tipo_vehiculo, p_cantidad_vehiculos) s;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Error: No existe otra estación activa con suficientes vehículos disponibles del tipo solicitado.';
+    END IF;
+
+    PERFORM id_estacion
+    FROM estaciones
+    WHERE id_estacion IN (v_id_estacion_origen, p_id_estacion_destino)
+    ORDER BY id_estacion
+    FOR NO KEY UPDATE;
+
+    SELECT ubicacion INTO v_ubicacion_origen
+    FROM estaciones
+    WHERE id_estacion = v_id_estacion_origen AND estacion_activa = TRUE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Error: La estación de origen % no existe o está inactiva.', v_id_estacion_origen;
+    END IF;
+
+    SELECT ubicacion, capacidad INTO v_ubicacion_destino, v_capacidad_destino
+    FROM estaciones
+    WHERE id_estacion = p_id_estacion_destino AND estacion_activa = TRUE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Error: La estación de destino % no existe o está inactiva.', p_id_estacion_destino;
+    END IF;
+
+    PERFORM 1
+    FROM usuarios u
+    JOIN roles r ON r.id_rol = u.id_rol
+    WHERE u.id_usuario = p_id_operador
+      AND u.usuario_activo = TRUE
+      AND r.nombre_rol = 'Operador'
+    FOR SHARE OF u, r;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Error: El usuario % no existe, está inactivo o no tiene el rol Operador.', p_id_operador;
+    END IF;
+
+    SELECT COUNT(*) INTO v_ocupacion_destino
+    FROM vehiculos
+    WHERE id_estacion = p_id_estacion_destino;
+
+    IF v_ocupacion_destino + p_cantidad_vehiculos > v_capacidad_destino THEN
+        RAISE EXCEPTION 'Error: La estación de destino % no tiene capacidad para recibir % vehículos (ocupación: %, capacidad: %).',
+            p_id_estacion_destino, p_cantidad_vehiculos, v_ocupacion_destino, v_capacidad_destino;
+    END IF;
+
+    -- La última unidad queda disponible en origen y se bloquea hasta el fin de la transacción.
+    SELECT ARRAY(
+        SELECT id_vehiculo
+        FROM vehiculos
+        WHERE id_estacion = v_id_estacion_origen
+          AND estado_vehiculo = 'Disponible'
+          AND id_tipo_vehiculo = p_id_tipo_vehiculo
+        ORDER BY id_vehiculo
+        LIMIT (p_cantidad_vehiculos::BIGINT + 1)
+        FOR UPDATE
+    ) INTO v_vehiculos;
+
+    IF cardinality(v_vehiculos) <= p_cantidad_vehiculos THEN
+        RAISE EXCEPTION 'Error: La estación de origen % ya no dispone de vehículos suficientes para trasladar % y conservar uno del mismo tipo.',
+            v_id_estacion_origen, p_cantidad_vehiculos;
+    END IF;
+
+    v_distancia_metros := ROUND(ST_Distance(v_ubicacion_origen::geography, v_ubicacion_destino::geography)::NUMERIC, 2);
+    v_vehiculos := v_vehiculos[1:p_cantidad_vehiculos];
+
+    UPDATE vehiculos
+    SET id_estacion = p_id_estacion_destino
+    WHERE id_vehiculo = ANY(v_vehiculos);
+
+    INSERT INTO ordenes_rebalanceo (
+        id_estacion_origen, id_estacion_destino, id_operador, cantidad_vehiculos,
+        estado_orden, distancia_traslado_metros, es_inteligente
+    )
+    VALUES (
+        v_id_estacion_origen, p_id_estacion_destino, p_id_operador, p_cantidad_vehiculos,
+        'Completada', v_distancia_metros, TRUE
+    )
+    RETURNING id_orden INTO p_id_orden;
+
+    INSERT INTO detalles_rebalanceo (id_orden, id_vehiculo)
+    SELECT p_id_orden, unnest(v_vehiculos);
+END;
+$$;
+
+-- Corredores de mayor uso: una fila por sector, incluidos los sectores sin viajes.
+CREATE MATERIALIZED VIEW mv_corredores_mayor_uso AS
+WITH viajes_por_sector AS (
+    SELECT s.id_sector,
+           COUNT(DISTINCT v.id_viaje) AS total_viajes,
+           COUNT(DISTINCT v.id_usuario) AS usuarios_unicos,
+           -- El recorte puede contener puntos y líneas. Solo las líneas aportan metros.
+           COALESCE(ROUND(SUM(ST_Length(
+               ST_CollectionExtract(ST_Intersection(s.poligono, v.trayectoria), 2)::geography
+           ))::NUMERIC, 2), 0) AS distancia_corredor_metros
+    FROM sectores_ciudad s
+    LEFT JOIN viajes v ON v.estado_viaje = 'Finalizado'
+        AND v.trayectoria IS NOT NULL
+        AND ST_Intersects(s.poligono, v.trayectoria)
+    GROUP BY s.id_sector
+)
+SELECT s.id_sector,
+       s.nombre_sector,
+       s.comuna,
+       v.total_viajes,
+       v.usuarios_unicos,
+       v.distancia_corredor_metros,
+       e.estaciones_actuales_sector,
+       ROUND(v.total_viajes::NUMERIC / GREATEST(e.estaciones_actuales_sector, 1), 2) AS indice_prioridad,
+       s.poligono
+FROM sectores_ciudad s
+JOIN viajes_por_sector v ON v.id_sector = s.id_sector
+CROSS JOIN LATERAL (
+    SELECT COUNT(*) AS estaciones_actuales_sector
+    FROM estaciones e
+    WHERE e.estacion_activa = TRUE
+      AND ST_Contains(s.poligono, e.ubicacion)
+) e
+WITH DATA;
+
+CREATE UNIQUE INDEX idx_mv_corredores_id_sector
+ON mv_corredores_mayor_uso (id_sector);
+
+CREATE INDEX idx_mv_corredores_mayor_uso_poligono_gist
+ON mv_corredores_mayor_uso USING GIST (poligono);
+
+CREATE OR REPLACE FUNCTION fn_refrescar_corredores_mayor_uso()
+RETURNS void AS $$
+BEGIN
+    REFRESH MATERIALIZED VIEW CONCURRENTLY mv_corredores_mayor_uso;
+END;
+$$ LANGUAGE plpgsql;
+
+SELECT cron.schedule(
+    'refrescar_corredores_mayor_uso',
+    '0 * * * *',
+    $$SELECT fn_refrescar_corredores_mayor_uso();$$
+);
+
 -- Datos de prueba
 
 BEGIN;
@@ -1086,7 +1318,6 @@ SELECT setval(pg_get_serial_sequence('sectores_ciudad', 'id_sector'), MAX(id_sec
 
 -- Refresco de la vista materializada con los viajes cargados.
 REFRESH MATERIALIZED VIEW CONCURRENTLY mv_demanda_estacion_horaria;
--- Al integrar [BE-3] (El Inferencial), descomentar la siguiente línea:
--- SELECT fn_refrescar_corredores_mayor_uso();
+SELECT fn_refrescar_corredores_mayor_uso();
 
 COMMIT;

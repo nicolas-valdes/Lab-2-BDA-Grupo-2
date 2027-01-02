@@ -62,7 +62,8 @@ public class SecurityConfig {
                                 "/api/auditorias-vehiculos/**",
                                 "/api/reportes/**",
                                 "/api/zonas-operacion/**",
-                                "/api/zonas-velocidad-reducida/**"
+                                "/api/zonas-velocidad-reducida/**",
+                                "/api/sectores-ciudad/**"
                         ).hasRole("Operador")
                         .anyRequest().authenticated()
                 );
